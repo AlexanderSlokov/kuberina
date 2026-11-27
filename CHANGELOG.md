@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Free admission from the walk places more of the cluster than in-order admission**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-10). On the Alibaba
+  seed-42 instance at `d7521ee`, `--admission free` ended at fitness 103,577,300.4708,
+  5.22% below the walk it started from, with 8,405 Pods and 96.24% of the GPUs, against
+  94.42% for in-order admission. The inspector found no violation. Free admission sees
+  every Pod before it chooses, so it is an offline result. The solve took 2,102 seconds on
+  4 vCPU, and the GA did not converge within its 1,000 generations. The record is
+  `docs/references/sessions/2026-11-27-free-admission-from-walk.md`.
 - **The walk can run without its repair** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
   X-9). With `--admission in-order --no-repair`, the solver places each Pod by best fit
   and moves no Pod it admitted earlier, the rule an online scheduler such as FGD follows.

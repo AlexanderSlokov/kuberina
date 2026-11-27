@@ -131,8 +131,7 @@ These items run last, by the rule at the top of this file.
 
 | ID | Task | Touches | Depends on | Done when |
 |---|---|---|---|---|
-| X-10 | Start `--admission free` from the walk when every Pod has `arrival`, and from FFD otherwise (plan, decision 14). The code is in `7da3068`; the seed-42 run remains | `solver/src/main.rs`, `docs/references/ir-v1.md`, `solver/tests/integration.rs` | — | On seed 42, the final fitness is at or below the walk's, the inspector reports no violation, and IR v1 states what `arrival` does under free admission |
-| X-6 | Experiments E1–E5; E1 by two in-order walks per seed, without repair and with it (ADR-0003); E3 from the walk | `bench/alibaba/`, `docs/references/sessions/` | X-10 | One session record per experiment, seeds 42–51 |
+| X-6 | Experiments E1–E5; E1 by two in-order walks per seed, without repair and with it (ADR-0003); E3 from the walk | `bench/alibaba/`, `docs/references/sessions/` | — | One session record per experiment, seeds 42–51 |
 | X-7 | E1 cross-check on seed 42: binary search over arrival prefixes, each probe solved by Phase 1 alone and by Phase 1 with the GA | `bench/alibaba/`, `docs/references/sessions/` | — | A session record gives every probe's two verdicts and states the ADR-0003 outcome for the GA |
 
 ---

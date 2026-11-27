@@ -1,0 +1,22 @@
+Loading infra: bench/alibaba/out/seed42/infra.yaml
+Loading workloads: bench/alibaba/out/seed42/workloads.yaml
+Loading solution: /tmp/claude-1000/-home-stella-workspace-kuberina/ac3fd1a3-1a15-452e-a97e-1f9dcc0e53e0/scratchpad/x10/kuberina_solution.yaml
+
+--- Validation Results ---
+Selector Violations: 0
+Capacity Overflow (CPU): 0.00
+Capacity Overflow (RAM): 0.00
+Capacity Overflow (GPU): 0.00
+Capacity Overflow (Storage): 0.00
+Capacity Overflow (Disk Read): 0.00
+Capacity Overflow (Disk Write): 0.00
+Capacity Overflow (Net In): 0.00
+Capacity Overflow (Net Out): 0.00
+GPU Device Violations: 0
+Unassigned Pods: 0
+Affinity Violations: 0
+Placement Problems: 0
+GPU Allocation: 5978.16 of 6212 GPUs (96.24%)
+--------------------------
+
+Heatmap dashboard generated: /tmp/claude-1000/-home-stella-workspace-kuberina/ac3fd1a3-1a15-452e-a97e-1f9dcc0e53e0/scratchpad/x10/dashboard.html
