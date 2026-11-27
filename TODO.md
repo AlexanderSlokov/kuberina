@@ -5,7 +5,7 @@ This page tells the Founder and the next agent what to do next on branch
 [issue #24](https://github.com/AlexanderSlokov/kuberina/issues/24), which runs Kuberina on
 Alibaba's production GPU trace and reports the result beside the published figures. To use
 this page, find your section and start at its first item. Remove an item when it is done or
-when `BACKLOG.md` holds it. Updated 2026-11-08.
+when `BACKLOG.md` holds it. Updated 2026-11-28.
 
 The [plan for #24](docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md) is the plan of
 record. Its *Progress* table shows the status of each stage, and its section 8 lists the
@@ -62,17 +62,33 @@ These tasks belong to the Founder. Agents prepare material for them and do not d
 
 ## For the next agent
 
-Work through these tasks in order. E1 and X-7 no longer wait on anything:
+Work through these tasks in order. The runs of 2026-11-27 were stopped before they
+finished; `2026-11-27-e1-cross-check-phase1.md` records what completed:
 
-1. **X-10:** the code is in `7da3068`. Run the seed-42 free-admission solve from the walk,
-   run the inspector on it, and record it. The run takes about 20 to 25 minutes.
+1. **Start the 25 simulator cells left, in the background.** They take about 9.5 hours,
+   two at a time on 4 vCPU, at about 45 minutes per cell. Run them from `fgd-sim/`:
+
+    ```shell
+    cd fgd-sim && export PATH=$PWD/.venv/bin:$HOME/sdk/go1.26.1/bin:$PATH GODEBUG=randseednop=0
+    R=../docs/plans/benchmarks/alibaba-gpu-v2023/x6-simulator
+    taskset -c 0-3 xargs -d '\n' -P 2 -I{} $R/run_cell.sh {} $PWD $(realpath $R) < $R/cells_remaining.sh
+    ```
+
+    Each finished cell appends a line to `cells_seeds43-51.time` and copies its outputs to
+    `x6-simulator/seed<N>/<policy>/`. Seed 43 has FGD and BestFit; Random is the first
+    line of `cells_remaining.sh`.
+1. **X-7: run the search with the GA on seed 42.** The Phase 1 search is done: FFD fits
+   7,245 Pods and fails 7,246. One GA probe takes about 400 s on 4 vCPU, so the search takes
+   about 1.5 hours. `bench/alibaba/prefix_search.py` keeps its cache in memory, so a rerun
+   solves every probe again, the 13 cheap Phase 1 probes included. Add a resume from
+   `probes.jsonl`, or accept the rerun. Pin it with `taskset -c 4-7` while the simulator
+   runs. The result decides the GA's future under ADR-0003.
+1. **Run the adapter on each finished seed.** `make bench-alibaba-ir` handles seed 42 only.
+   For seeds 43 to 51, point `--log` at `x6-simulator/seed<N>/` and `--out` at
+   `alibaba/out/seed<N>`.
+1. **X-6:** run E1 to E5 over seeds 42 to 51 once each seed has its instance.
 1. **Finish the checks of `2026-11-08-ga-moves-within-capacity.md`:** the inspector on the
    MSC Irina full-packing blueprint, and the MSC Irina `--headroom 20` solve with the GA.
-1. **Replace the E3 row** in the plan, section 6, with the time of the X-10 run.
-1. **X-6:** run E1 to E5 over seeds 42 to 51. The simulator needs 27 more cells for seeds 43
-   to 51.
-1. **X-7:** run the E1 cross-check on seed 42. Its result decides the GA's future under
-   ADR-0003.
 
 ## Later, outside #24
 
@@ -126,10 +142,10 @@ experiments use arrivals only, because the simulator's script drops the trace's
 
 ### Rebuild the simulator
 
-The FGD simulator lived in `/tmp`, so it is gone after a reboot. The logs in
-`docs/plans/benchmarks/alibaba-gpu-v2023/x1-seed42/` are enough for the adapter. X-6 needs
-the simulator, so rebuild it in the repository root, where Git ignores `fgd-sim/`. These
-commands come from X-1, and they have not been run again since:
+On 2026-11-28, the simulator is built in `fgd-sim/` at the repository root, where Git
+ignores it, with its Python environment in `fgd-sim/.venv` and the trace prepared in
+`fgd-sim/data/openb_pod_list_default/`. If the folder is missing, rebuild it with these
+commands from X-1:
 
 ```shell
 git clone https://github.com/hkust-adsl/kubernetes-scheduler-simulator.git fgd-sim
@@ -140,8 +156,8 @@ uv venv --python 3.10 .venv && VIRTUAL_ENV=.venv uv pip install -r requirements.
 
 To prepare the trace and run cells, follow `2026-10-31-fgd-simulator-calibration.md`. The
 command file is `docs/plans/benchmarks/alibaba-gpu-v2023/x1-seed42/cells_seed42.sh`. Set
-`GODEBUG=randseednop=0`. One cell takes about 36 minutes and 2.4 to 3.2 GB of RAM. Ten seeds
-for three policies is 30 cells, about 6 hours with three in parallel on this machine.
+`GODEBUG=randseednop=0`. One cell takes 2.4 to 3.2 GB of RAM. Three cells in parallel
+leave too little memory for a solver run beside them, so run two while a solver runs.
 
 ## Completed
 
@@ -159,3 +175,4 @@ it, and its session record in `docs/references/sessions/`:
 | X-5 | One seed-42 solve costs 14.62 s for the walk, 196.42 s with the GA, and 1,313.81 s under free admission | `e5f520f` | `2026-11-03-alibaba-scale-check.md` |
 | GA probe | Place, move, and swap breach capacity on a nearly full cluster; the walk's lead over Best-Fit comes from its repair | `99a4b8a` | `2026-11-06-free-ga-moves.md` |
 | X-8, X-9 | GA moves stay within capacity; `--no-repair` reproduces 7,653 and 92.30% on seed 42; MSC Irina ends at 527 active nodes | `7da3068` | `2026-11-08-ga-moves-within-capacity.md` |
+| X-10 | Free admission from the walk ends 5.22% below the walk's fitness, at 96.24% of the GPUs, with no inspector violation | `a342ec4` | `2026-11-27-free-admission-from-walk.md` |
