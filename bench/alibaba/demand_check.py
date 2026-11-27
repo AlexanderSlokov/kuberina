@@ -61,7 +61,7 @@ def emitted_gpu_milli(workloads: LoadedWorkloads) -> int:
         500
     """
     return sum(
-        _declaration_gpu_milli(declaration)
+        declaration_gpu_milli(declaration)
         for declarations in workloads["namespaces"].values()
         for declaration in declarations
     )
@@ -81,7 +81,13 @@ def _check_same_names(
             )
 
 
-def _declaration_gpu_milli(declaration: Mapping[str, object]) -> int:
+def declaration_gpu_milli(declaration: Mapping[str, object]) -> int:
+    """GPU demand of one Workloads declaration in milli-GPU, replicas included.
+
+    Example:
+        >>> declaration_gpu_milli({"name": "x", "requests": {"gpu": 1}, "gpuMilli": 810})
+        810
+    """
     requests = declaration.get("requests", {})
     gpu = float(requests.get("gpu", 0)) if isinstance(requests, Mapping) else 0.0
     replicas = int(declaration.get("replicas", 1))  # type: ignore[call-overload]
