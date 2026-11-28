@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The genetic algorithm does not beat the in-order walk on the Alibaba trace**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-7). On the seed-42
+  instance at `a0028f0`, a solve from scratch with the GA places a prefix of 7,537 Pods in
+  full and fails one of 7,667, while the walk with repair places the first 7,775. FFD alone
+  stops at 7,245. Under ADR-0003, the GA is therefore planned for deprecation, sunset, and
+  removal. One GA probe near the boundary took about 1,775 seconds on 4 vCPU, against
+  16.71 seconds for the walk. The record is
+  `docs/references/sessions/2026-11-28-e1-cross-check-ga.md`.
 - **Free admission from the walk places more of the cluster than in-order admission**
   ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-10). On the Alibaba
   seed-42 instance at `d7521ee`, `--admission free` ended at fitness 103,577,300.4708,

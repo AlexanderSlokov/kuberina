@@ -41,9 +41,13 @@ These tasks belong to the Founder. Agents prepare material for them and do not d
    fragmentation score to choose nodes, and so isolate what the repair is worth. It came after
    the first results, so it is reported beside the planned experiments. Agents open it in
    plan mode if you approve it.
-1. **Confirm that a tie counts as the GA losing.**
-   [ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md) says that the GA loses when
-   the walk's first rejection comes "at or after" the GA's boundary. X-7 applies this rule.
+1. **Act on the ADR-0003 outcome.** X-7 found that the GA loses: with the GA, the boundary
+   lies between 7,537 and 7,666 Pods, and the walk with repair places 7,775
+   (`2026-11-28-e1-cross-check-ga.md`). The result is not a tie. Under
+   [ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md), the next step is three
+   ROADMAP items: deprecate, sunset, and remove the GA. One fact may matter to you first:
+   the GA probe at 7,667 Pods exceeded GPU capacity by only 0.67 GPU and did not converge
+   in 1,000 generations.
 1. **Decide on crossover.** After X-8, uniform crossover still breaches capacity in 135 to
    160 of 300 trials, while place, move, and swap breach in none
    (`2026-11-08-ga-moves-within-capacity.md`, at `7da3068`).
@@ -62,11 +66,12 @@ These tasks belong to the Founder. Agents prepare material for them and do not d
 
 ## For the next agent
 
-Work through these tasks in order. The runs of 2026-11-27 were stopped before they
-finished; `2026-11-27-e1-cross-check-phase1.md` records what completed:
+Work through these tasks in order. The runs of 2026-11-27 and 2026-11-28 were stopped
+before they finished; `2026-11-27-e1-cross-check-phase1.md` and
+`2026-11-28-e1-cross-check-ga.md` record what completed:
 
-1. **Start the 25 simulator cells left, in the background.** They take about 9.5 hours,
-   two at a time on 4 vCPU, at about 45 minutes per cell. Run them from `fgd-sim/`:
+1. **Start the 19 simulator cells left, in the background.** They take about 7.5 hours,
+   two at a time on 4 vCPU, at about 47 minutes per pair. Run them from `fgd-sim/`:
 
     ```shell
     cd fgd-sim && export PATH=$PWD/.venv/bin:$HOME/sdk/go1.26.1/bin:$PATH GODEBUG=randseednop=0
@@ -75,18 +80,18 @@ finished; `2026-11-27-e1-cross-check-phase1.md` records what completed:
     ```
 
     Each finished cell appends a line to `cells_seeds43-51.time` and copies its outputs to
-    `x6-simulator/seed<N>/<policy>/`. Seed 43 has FGD and BestFit; Random is the first
-    line of `cells_remaining.sh`.
-1. **X-7: run the search with the GA on seed 42.** The Phase 1 search is done: FFD fits
-   7,245 Pods and fails 7,246. One GA probe takes about 400 s on 4 vCPU, so the search takes
-   about 1.5 hours. `bench/alibaba/prefix_search.py` keeps its cache in memory, so a rerun
-   solves every probe again, the 13 cheap Phase 1 probes included. Add a resume from
-   `probes.jsonl`, or accept the rerun. Pin it with `taskset -c 4-7` while the simulator
-   runs. The result decides the GA's future under ADR-0003.
+    `x6-simulator/seed<N>/<policy>/`. Seeds 43 and 44 are complete, and seed 45 has FGD
+    and BestFit. The first line of `cells_remaining.sh` is Random on seed 45.
 1. **Run the adapter on each finished seed.** `make bench-alibaba-ir` handles seed 42 only.
    For seeds 43 to 51, point `--log` at `x6-simulator/seed<N>/` and `--out` at
    `alibaba/out/seed<N>`.
-1. **X-6:** run E1 to E5 over seeds 42 to 51 once each seed has its instance.
+1. **X-6:** run E1 to E5 over seeds 42 to 51 once each seed has its instance. The script
+   `docs/plans/benchmarks/alibaba-gpu-v2023/x6/run_seed.sh <seed> <work-dir>` runs the
+   adapter, the three E1 and E2 solves, the E3 solve, the inspector, and
+   `bench/alibaba/rejection_metrics.py` for one seed. `run_all_seeds.sh <work-dir>` runs
+   seeds 42 to 51 and waits for each seed's three simulator cells. It waits forever if a
+   cell fails. For seed 42, check that `instance.sha256` matches the hashes in
+   `2026-11-27-free-admission-from-walk.md`. Seed 42 skips E3 and reuses `x10-seed42/`.
 1. **Finish the checks of `2026-11-08-ga-moves-within-capacity.md`:** the inspector on the
    MSC Irina full-packing blueprint, and the MSC Irina `--headroom 20` solve with the GA.
 
@@ -176,3 +181,4 @@ it, and its session record in `docs/references/sessions/`:
 | GA probe | Place, move, and swap breach capacity on a nearly full cluster; the walk's lead over Best-Fit comes from its repair | `99a4b8a` | `2026-11-06-free-ga-moves.md` |
 | X-8, X-9 | GA moves stay within capacity; `--no-repair` reproduces 7,653 and 92.30% on seed 42; MSC Irina ends at 527 active nodes | `7da3068` | `2026-11-08-ga-moves-within-capacity.md` |
 | X-10 | Free admission from the walk ends 5.22% below the walk's fitness, at 96.24% of the GPUs, with no inspector violation | `a342ec4` | `2026-11-27-free-admission-from-walk.md` |
+| X-7 | The GA loses under ADR-0003: its boundary lies between 7,537 and 7,666 Pods, and the walk with repair places 7,775 | `a0028f0` | `2026-11-28-e1-cross-check-ga.md` |

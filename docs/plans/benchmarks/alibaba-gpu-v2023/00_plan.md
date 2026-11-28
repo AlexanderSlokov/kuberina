@@ -12,7 +12,7 @@ Every figure that reaches `PAPER.md` first appears in a session record under
 
 ## Progress
 
-Updated 2026-11-27. Each finished stage has a session record:
+Updated 2026-11-28. Each finished stage has a session record:
 
 | Stage | Status | Record |
 |---|---|---|
@@ -23,8 +23,8 @@ Updated 2026-11-27. Each finished stage has a session record:
 | S-2. Objective weights on this instance | Done | `docs/references/sessions/2026-11-03-objective-weights.md` |
 | 5. Scale check | Done | `docs/references/sessions/2026-11-03-alibaba-scale-check.md` |
 | 5a. Solver changes from decisions 12–14 | Done | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
-| 6. Experiments E1–E5 | In progress: 2 of 27 simulator cells for seeds 43–51 done | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md` |
-| 6a. E1 cross-check and GA verdict, seed 42 | In progress: the Phase 1 search is done; the GA search remains | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md` |
+| 6. Experiments E1–E5 | In progress: 8 of 27 simulator cells for seeds 43–51 done | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
+| 6a. E1 cross-check and GA verdict, seed 42 | Done: the GA loses under ADR-0003 | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
 | 7. Paper section | Waits on stage 6 | — |
 
 S-2 fixed the weights on 2026-11-03. One run on the trace went past its intended stop
