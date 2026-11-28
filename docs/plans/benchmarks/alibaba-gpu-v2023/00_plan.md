@@ -1,257 +1,268 @@
 # Plan — Kuberina on Alibaba `cluster-trace-gpu-v2023`
 
 **Issue:** [#24](https://github.com/AlexanderSlokov/kuberina/issues/24) ·
-**ROADMAP:** Phase 2 (v0.4.0), *External Validation on Production Traces* ·
+**ROADMAP:** Phase 2 (v0.4.0), *External validation on production traces* ·
 **Written at:** commit `7e5609f`, 2026-10-30 ·
-**Survey this plan rests on:** `docs/references/sessions/2026-10-30-alibaba-gpu-trace-profile.md`
+**Survey for this plan:** `docs/references/sessions/2026-10-30-alibaba-gpu-trace-profile.md`
 
-This plan describes how to run Kuberina on Alibaba's production-scale cluster data and
-how to report what its results mean next to the published results of the Alibaba team.
-Every figure that reaches `PAPER.md` first appears in a session record under
-`docs/references/sessions/`, together with the commit and command that produced it.
+This plan tells how to run Kuberina on the production cluster data of Alibaba. It also
+tells how to report the meaning of the results next to the published results of the
+Alibaba team. Each figure that goes into `PAPER.md` must first be in a session record in
+`docs/references/sessions/`. The session record gives the commit and the command that
+made the figure.
 
 ## Progress
 
-Updated 2026-11-28, after decision 15. Each finished stage has a session record:
+Updated 2026-11-28, after decision 17. Each completed stage has a session record:
 
 | Stage | Status | Record |
 |---|---|---|
 | 1. Calibrate the referee | Done | `docs/references/sessions/2026-10-31-fgd-simulator-calibration.md` |
 | 2. Trace adapter | Done | `docs/references/sessions/2026-11-01-alibaba-trace-adapter.md` |
-| 3. Per-device GPU model (G1) | Done | `docs/references/sessions/2026-11-01-per-device-gpu.md` |
+| 3. GPU model for each device (G1) | Done | `docs/references/sessions/2026-11-01-per-device-gpu.md` |
 | 4. Admission (G2, G3) | Done | `docs/references/sessions/2026-11-01-admission.md` |
 | S-2. Objective weights on this instance | Done | `docs/references/sessions/2026-11-03-objective-weights.md` |
 | 5. Scale check | Done | `docs/references/sessions/2026-11-03-alibaba-scale-check.md` |
-| 5a. Solver changes from decisions 12–14 | Done | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
-| 6. Experiments E3–E5 on the snapshot (decision 15) | In progress: snapshots exist for seeds 42–45; seed 42 is solved; six simulator cells give seeds 46–51 | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
-| 6a. E1 cross-check and GA verdict, seed 42 | Done: the GA loses under arrival order; decision 15 drops the cross-check, and decision 17 keeps the GA | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
-| 7. Paper section | Waits on stage 6 | — |
+| 5a. Solver changes from decisions 12 to 14 | Done | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
+| 6. Snapshot experiments E3 to E5 (decision 15) | In progress: seeds 42 to 45 have snapshots. Seed 42 is solved. Six simulator cells make the snapshots of seeds 46 to 51. | `docs/references/sessions/2026-11-27-free-admission-from-walk.md` |
+| 6a. E1 cross-check and GA verdict, seed 42 | Done. The GA lost in arrival sequence. Decision 15 removes the cross-check from #24. Decision 17 keeps the GA. | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
+| 7. Paper section | Waits for stage 6 | — |
 
-S-2 fixed the weights on 2026-11-03. One run on the trace went past its intended stop
-while the weights were read; its record states what it showed and that nothing was
-tuned after it.
+S-2 fixed the weights on 2026-11-03. During the work on the weights, one run on the
+trace continued past its planned stop. Its record tells what it showed. Its record also
+tells that nobody tuned a value after it.
 
-## Purpose and stance
+## Purpose and rules
 
-Every Kuberina result so far comes from MSC Irina, a cluster that Kuberina's own
-generator built. The Alibaba trace supplies a problem that nobody here designed: the
-node inventory, the Pods and their requests, and the constraints of a production GPU
-cluster. The purpose of this plan is to run Kuberina on that problem and to state what
-its result means beside the figures that FGD and its baselines reached on the same data.
+Before this plan, all results of Kuberina came from MSC Irina. The generator of Kuberina
+made that cluster. The Alibaba trace gives a problem that nobody in this project designed:
+the node inventory, the Pods and their requests, and the constraints of a production GPU
+cluster. This plan runs Kuberina on that problem. It tells the meaning of the result next
+to the figures of FGD on the same data.
 
-The comparison is an observation. Its rules:
+Kuberina plans a full snapshot in one run, before deployment (`README.md`). Thus, the
+comparison is: the plan of Kuberina for the full snapshot of a seed, against the
+published allocation of FGD for the same seed. FGD placed the same Pods one at a time,
+as they arrived.
 
-- **Kuberina's results are reported as they come.** A result below FGD's is reported in
-  the same form and with the same prominence as a result above it.
-- **Capabilities the data requires are in scope.** The trace contains fractional GPU
-  requests and more demand than capacity, so Kuberina gains a per-device GPU model
-  (Stage 3) and admission (Stage 4). Without them, Kuberina cannot represent the
-  problem.
-- **Tuning against the comparison is out of scope.** Fitness weights and GA settings
-  come from measurements of the problem itself, such as the ranges of the objective
-  terms, and are recorded with their derivation. They are fixed before Kuberina's
-  first run on the trace, and the protocol in §4 is fixed with them.
-- **The meaning of each figure is stated with the figure.** Kuberina plans offline and
-  FGD schedules online, so each comparison in §4 names the advantage each side has.
+The comparison is an observation. These are its rules:
+
+- **Report the results of Kuberina as they are.** Report a result below FGD in the same
+  form and with the same prominence as a result above FGD.
+- **Capabilities that the data needs are in scope.** The trace has fractional GPU
+  requests. Its demand is more than the capacity. Thus, Kuberina gets a GPU model for
+  each device (Stage 3) and admission (Stage 4). Without them, Kuberina cannot represent
+  the problem.
+- **Tuning against the comparison is out of scope.** The fitness weights and the GA
+  settings come from measurements of the problem, for example the ranges of the
+  objective terms. Record their derivation. Fix them before the first run of Kuberina
+  on the trace. The protocol in §4 is fixed with them.
+- **Give the meaning of each figure with the figure.** Kuberina plans offline, and FGD
+  schedules online. Thus, each comparison in §4 names the advantage of each side.
 
 ---
 
-## 1. What the paper should be able to say
+## 1. What the paper can say
 
-When the plan is complete, PAPER.md gains one evaluation section with evidence:
+When the plan is complete, `PAPER.md` gets one evaluation section with evidence:
 
-1. **The referee is calibrated.** We ran the FGD authors' simulator ourselves and
-   reproduced their published figure for FGD on the default trace, within a stated
-   tolerance.
-2. **Kuberina's result on the snapshot.** Kuberina receives every Pod of the 130% set
-   at once, chooses which Pods to place, and plans them in one run, as it plans any
-   cluster before deployment. We report its GPU allocation for each seed next to FGD's
-   published allocation for the same seed, 95.39% on average. Kuberina sees every Pod
-   before it decides, and FGD sees one Pod at a time, so the label on the figure says so.
-   A heuristic's result is a lower bound on what the snapshot allows, so the paper does
-   not call it a ceiling. The only upper bound the plan claims is the trivial one,
-   min(100%, demand).
-3. **The cost.** We report wall clock per run against the simulator's per-decision
-   latency. If a solve takes minutes, the paper says that Kuberina cannot stand in for
+1. **The referee is calibrated.** We ran the simulator of the FGD authors. It gave
+   their published FGD figure on the default trace, in a stated tolerance.
+1. **The result of Kuberina on the snapshot.** Kuberina gets all Pods of the 130% set at
+   the same time. It selects which Pods to place, and it plans them in one run. It plans
+   each cluster before deployment in the same way. We report its GPU allocation for each
+   seed next to the published FGD allocation for the same seed. The mean of the
+   published FGD figures is 95.39%. Kuberina sees all Pods before it decides. FGD sees
+   one Pod at a time. The label on the figure says this. The result of a heuristic is a
+   lower bound on what the snapshot permits. Thus, the paper does not call it a ceiling.
+   The only upper bound in this plan is the trivial bound, min(100%, demand).
+1. **The cost.** We report the wall clock of each run and the latency of each decision of
+   the simulator. If a solve takes minutes, the paper says that Kuberina cannot replace
    `kube-scheduler`.
 
-If a result goes against Kuberina, it is reported the same way as one in its favor.
+If a result is against Kuberina, report it in the same way as a result for Kuberina.
 
 ---
 
-## 2. Facts the plan is built on
+## 2. Facts for this plan
 
-From the trace profile and from reading the simulator's source (not yet from running
-it):
+These facts come from the trace profile and from the source code of the simulator:
 
 | Fact | Value | Source |
 |---|---|---|
-| Nodes the simulator uses | 1,213 GPU nodes, 6,212 GPUs | `data/prepare_input.sh` copies `openb_node_list_gpu_node.yaml` only. The 310 CPU-only nodes are **not** part of the benchmark cluster. |
-| Default pod list | 8,152 pods, total GPU demand 98.0% of capacity | trace profile |
-| Fractional-GPU pods | 3,078 of 7,064 GPU pods | trace profile |
-| Multi-GPU pods | 75, each needing whole devices on one node | trace profile |
-| GPU-type constraints in `default` | none | trace profile |
-| How the pod set reaches 130% | `tuneUpPods` (`pkg/simulator/simulator.go:1121`) draws pods with replacement from the original list, seeded by `-tuneseed`, until GPU demand would exceed 1.3× capacity. With `--shuffle-pod=true` the order is then shuffled. | source |
-| Order of scheduling | One pod at a time, logged as `[i] attempt to create pod(<name>)`, with failures logged as `failed to schedule pod` | `SchedulePods`, `simulator.go:312` |
-| Published KPI | GPU allocation ratio against arrived GPU demand, sampled at 0–130% | `experiments/analysis/expected_results/analysis_allo_discrete.csv` |
-| Published FGD at 130%, default, seeds 42–51 | 95.39% (Best-Fit 93.08%, Random 87.47%) | same file, averaged |
+| Nodes that the simulator uses | 1,213 GPU nodes, 6,212 GPUs | `data/prepare_input.sh` copies only `openb_node_list_gpu_node.yaml`. The 310 nodes with CPU only are **not** in the benchmark cluster. |
+| Default Pod list | 8,152 Pods. The total GPU demand is 98.0% of the capacity. | Trace profile |
+| Pods with a fractional GPU | 3,078 of 7,064 GPU Pods | Trace profile |
+| Pods with more than one GPU | 75. Each needs full devices on one node. | Trace profile |
+| GPU-type constraints in `default` | None | Trace profile |
+| How the Pod set gets to 130% | `tuneUpPods` (`pkg/simulator/simulator.go:1121`) selects Pods at random from the original list, with replacement. `-tuneseed` is the seed. It stops before the GPU demand is more than 1.3 times the capacity. With `--shuffle-pod=true`, it then shuffles the sequence. | Source code |
+| Sequence of scheduling | One Pod at a time. The log line is `[i] attempt to create pod(<name>)`. A failure has the log line `failed to schedule pod`. | `SchedulePods`, `simulator.go:312` |
+| Published KPI | GPU allocation ratio against the arrived GPU demand, at 0% to 130% | `experiments/analysis/expected_results/analysis_allo_discrete.csv` |
+| Published FGD at 130%, default, seeds 42 to 51 | 95.39% (Best-Fit 93.08%, Random 87.47%) | Same file, mean |
 
-The simulator draws its random numbers with Go's `math/rand`. Reimplementing that
-generator to rebuild the pod sequence is fragile, so the plan **reads the sequence
-from the simulator's own log** (§4, Stage 2). The log names every pod in the order
-it was offered, and a cloned pod's name maps back to its source row.
+The simulator uses the Go `math/rand` generator for its random numbers. A new
+implementation of that generator in a different language has a high risk of errors. Thus,
+the plan **reads the Pod set from the log of the simulator** (§4, Stage 2). The log names
+each Pod in its sequence. The name of a cloned Pod gives its source row.
 
 ---
 
-## 3. What Kuberina lacks today
+## 3. Gaps in Kuberina before this plan
 
-These three gaps are why Stages 3–5 exist. Each is stated as the failure it would
-cause.
+Stages 3 to 5 exist because of these three gaps. Each gap is stated as the failure that
+it causes.
 
-**G1 — GPU is one number per node.** `ResourceVector::fits` (`solver/src/model.rs:99`)
-compares aggregate GPU. A 0.5-GPU pod would be accepted onto a node whose eight devices
-are each 60% used. That placement is impossible on the real node, and the inspector
-would pass it, because it sums GPU the same way (`inspector/inspector.py:138`).
+**G1 — GPU is one number for each node.** `ResourceVector::fits`
+(`solver/src/model.rs:99`) compares the total GPU. It accepts a Pod of 0.5 GPU on a node
+with eight devices that are each 60% used. That placement is not possible on the real
+node. The inspector also accepts it, because it adds the GPU in the same way
+(`inspector/inspector.py:138`).
 
-**G2 — Every pod gets a node.** `Blueprint::assignment` is `Vec<usize>` with one node
-per pod, and `ffd_warmstart` falls back to an overflowing node when nothing fits
-(`solver/src/phase1_ffd.rs:172`). At 130% demand, every run ends with
-`feasible: false`.
+**G2 — Each Pod gets a node.** `Blueprint::assignment` is a `Vec<usize>` with one node
+for each Pod. When no node fits, `ffd_warmstart` uses a node that overflows
+(`solver/src/phase1_ffd.rs:172`). At 130% demand, each run ends with `feasible: false`.
 
-**G3 — The objective does not value admission.** The fitness function
-(`solver/src/fitness.rs`) minimizes active nodes, fragmentation, affinity violations,
-variance and spread. Once G2 is fixed, the optimizer could "improve" its score by
-leaving GPU pods unplaced, because an empty node is cheaper. It needs a term that
-rewards placed GPU demand, weighted so it dominates the node-count term.
+**G3 — The objective gives no value to admission.** The fitness function
+(`solver/src/fitness.rs`) decreases active nodes, fragmentation, affinity violations,
+variance, and spread. After the G2 correction, the optimizer can get a better score if it
+leaves GPU Pods unplaced, because an empty node costs less. The fitness needs a term for
+the placed GPU demand. Its weight must be larger than the weight of the node-count term.
 
 ---
 
 ## 4. Stages
 
-Stages are ordered by dependency. Each one ends in a condition that can be checked. A
-stage that produces measurements ends with a session record.
+The sequence of the stages follows their dependencies. Each stage ends with a condition
+that you can check. A stage that makes measurements ends with a session record.
 
 ### Stage 1 — Calibrate the referee
 
-Build the simulator (`go mod vendor && make`) at a recorded upstream commit, or use the
-authors' image `qzweng/kubernetes-scheduler-simulator:atc23`. Run three cells from
-`expected_run_scripts_0511.sh`: `default` × {FGD, Best-Fit, Random} × seed 42.
+Build the simulator (`go mod vendor && make`) at a recorded upstream commit. Alternatively,
+use the image of the authors, `qzweng/kubernetes-scheduler-simulator:atc23`. Run three
+cells from `expected_run_scripts_0511.sh`: `default` × {FGD, Best-Fit, Random} × seed 42.
 
-- Record the upstream SHAs of both `clusterdata` and the simulator. The trace-profile
-  session record still lacks them.
-- Check from the logs whether any pod in `default` is handled as a *deletion*
-  (`SchedulePods` deletes pods carrying a deletion-time annotation). If deletions occur,
-  the benchmark is not pure arrival, and §5 must model departures.
-- Check that the logged pod sequence is identical across policies for the same seed. If
-  it is not, every policy saw a different workload, and the comparison has to be made per
-  policy.
+- Record the upstream SHAs of `clusterdata` and of the simulator. The trace-profile
+  session record does not have them.
+- In the logs, find if the simulator handles a Pod in `default` as a *deletion*.
+  `SchedulePods` deletes the Pods that have a deletion-time annotation. If deletions
+  occur, the benchmark is not only arrivals, and §5 must model departures.
+- Check that the logged Pod sequence is the same for all policies of the same seed. If it
+  is not the same, each policy got a different workload. Then compare each policy
+  separately.
 
-**Done when:** our seed-42 FGD allocation at 130% lies within ±0.5 percentage points of
-the published seed-42 value, and the session record states the observed difference.
-If it lies outside that band, stop and find out why before continuing. A referee we
-cannot reproduce cannot grade anyone.
+**Done when:** Our seed-42 FGD allocation at 130% is within ±0.5 percentage points of the
+published seed-42 value. The session record gives the difference. If the difference is
+larger, stop. Find the cause before you continue. A referee that we cannot reproduce
+cannot judge a result.
 
-**Cost:** roughly 10 minutes per cell on 2 vCPU, per the simulator's README.
+**Cost:** Approximately 10 minutes for each cell on 2 vCPU, from the README of the
+simulator.
 
 ### Stage 2 — Trace adapter (`bench/alibaba/`)
 
-A converter that takes the trace CSVs plus one simulator log and writes Kuberina IR:
+The adapter reads the trace CSV files and one or more simulator logs. It writes Kuberina
+IR:
 
-- `infra.yaml`: one node per row of `openb_node_list_gpu_node.csv`. `cpu_milli` → cores,
-  `memory_mib` → GiB, the GPU model as a label, devices per G1/Stage 3. Throughput and
-  storage are omitted, which IR v1 reads as unconstrained.
-- `workloads.yaml`: one declaration per pod, in log order, with an explicit arrival
-  index. Each `-tuned-<i>` clone resolves back to its source row.
-- `sequence.csv`: arrival index, pod name, GPU milli, and for each online policy whether
-  it placed that pod. This is what Stage 6 compares against.
+- `infra.yaml`: One node for each row of `openb_node_list_gpu_node.csv`. `cpu_milli`
+  becomes cores, and `memory_mib` becomes GiB. The GPU model is a label. The devices
+  follow G1 and Stage 3. Throughput and storage are not in the file. IR v1 reads them as
+  unconstrained.
+- `workloads.yaml`: One declaration for each Pod, in the sequence of the log, with an
+  explicit arrival index. Each `-tuned-<i>` clone gets the values of its source row.
+- `sequence.csv`: The arrival index, the Pod name, the GPU milli, and, for each policy
+  log, the node of that Pod.
 
-**Done when:** the sum of GPU demand over `workloads.yaml` matches the simulator's
-logged arrived GPU milli exactly. The adapter has tests built on a fixture log of a
-dozen lines, with no network and no simulator run.
+**Done when:** The total GPU demand in `workloads.yaml` is the same as the arrived GPU
+milli in the log of the simulator. The tests of the adapter use a fixture log of
+approximately twelve lines. They use no network and no simulator run.
 
-### Stage 3 — Per-device GPU model (closes G1)
+### Stage 3 — GPU model for each device (closes G1)
 
-- **IR:** add an optional `gpuDevices` field on a node (device count, milli per device)
-  and an optional `gpuMilli` on a request. Both are additive under ADR-0002. When they are
-  absent, the scalar `gpu` behaves exactly as today. Specify the fields in
-  `docs/references/ir-v1.md` before writing code.
-- **Solver:** keep the genome as node-per-pod. Device feasibility becomes a node-local
-  decode: given the pods assigned to a node, pack fractional requests onto devices
-  best-fit, and give multi-GPU requests whole free devices. A node is feasible if and
-  only if that decode succeeds. GA operators do not change. Only `fits`, the load
-  bookkeeping, and the overflow and fragmentation terms do.
-- **Inspector:** check device feasibility with its own implementation, so that its
-  verdict is an independent check on the solver.
-- **Forge:** the device binding is for the planner's own feasibility check only.
-  `kuberina-forge out` keeps pinning pods to nodes. On a real cluster, the GPU-sharing
-  device plugin chooses the device.
+- **IR:** Add an optional `gpuDevices` field on a node (the device count and the milli of
+  each device). Add an optional `gpuMilli` field on a request. The two fields are
+  additive under ADR-0002. When they are absent, the scalar `gpu` operates as before.
+  Specify the fields in `docs/references/ir-v1.md` before you write code.
+- **Solver:** Keep the genome as one node for each Pod. Device feasibility is a decode
+  on each node. For the Pods on a node, pack the fractional requests onto devices by
+  best fit. Give each request for more than one GPU full free devices. A node is
+  feasible only if that decode is successful. The GA operators do not change. Only
+  `fits`, the load records, and the overflow and fragmentation terms change.
+- **Inspector:** Check device feasibility with its own implementation. Thus, its verdict
+  is an independent check on the solver.
+- **Forge:** The device binding is only for the feasibility check of the planner.
+  `kuberina-forge out` continues to put Pods on nodes. On a real cluster, the GPU-sharing
+  device plugin selects the device.
 
-**Done when:** a fixture with eight devices each 60% used rejects a 0.5-GPU pod in the
-solver *and* in the inspector, and the MSC Irina benchmark reproduces its committed FFD
-seed fitness to the digit.
+**Done when:** A fixture with eight devices that are each 60% used does not accept a Pod
+of 0.5 GPU, in the solver *and* in the inspector. The MSC Irina benchmark gives its
+committed FFD seed fitness to the last digit.
 
 ### Stage 4 — Admission (closes G2 and G3)
 
-- **Model:** an assignment value meaning *unplaced*. With admission on, FFD marks a pod
-  that fits nowhere as unplaced.
-- **Objective:** a term for unplaced GPU demand, weighted so that placing one more GPU
-  pod always outweighs removing one active node. Derive the weight from the two terms'
-  ranges on this instance and record the derivation, as was done for
+- **Model:** An assignment value that means *unplaced*. With admission, FFD marks a Pod
+  that fits on no node as unplaced.
+- **Objective:** A term for the unplaced GPU demand. Its weight makes sure that one more
+  placed GPU Pod is always better than one less active node. Derive the weight from the
+  ranges of the two terms on this instance. Record the derivation, as for
   `min_relative_improvement` (#20).
-- **Blueprint:** an additive `unplaced:` list and `metadata.unplaced` count. A blueprint
-  that declines pods but breaches no capacity is `feasible: true`.
-- **Admission mode:** `--admission in-order` admits pods in arrival index and may move
-  any pod already admitted. `--admission free` may choose any subset. Without the flag,
-  behavior is unchanged.
+- **Blueprint:** An additive `unplaced:` list and a `metadata.unplaced` count. A
+  blueprint that leaves Pods unplaced, but breaches no capacity, is `feasible: true`.
+- **Admission mode:** `--admission in-order` admits Pods by arrival index. It can move
+  each Pod that it admitted before. `--admission free` can select any subset. Without
+  the flag, the behavior does not change.
 
-**Done when:** a fixture at 130% demand yields a feasible blueprint with a non-empty
-`unplaced` list. Under `in-order`, no pod is unplaced while a later-arriving pod is
-placed in its stead.
+**Done when:** A fixture at 130% demand gives a feasible blueprint with an `unplaced` list
+that is not empty. With `in-order`, no Pod is unplaced while a Pod that arrived later is
+placed in its position.
 
 ### Stage 5 — Scale check
 
-MSC Irina (2,714 pods, 620 nodes) takes 185 s at `24ffc52`. The tuned default set is
-about 10,800 pods on 1,213 nodes. Run one solve of the full tuned set for seed 42 and
-record wall clock and memory before committing to the experiment grid.
+MSC Irina (2,714 Pods, 620 nodes) takes 185 s at `24ffc52`. The tuned default set has
+approximately 10,800 Pods on 1,213 nodes. Run one solve of the full tuned set for seed 42.
+Record the wall clock and the memory before you start the experiments.
 
-**Done when:** a session record gives a measured cost per solve. §6 is then re-budgeted
-from that number.
+**Done when:** A session record gives the measured cost of one solve. Then calculate §6
+again from that number.
 
-### Stage 5a — Solver changes from decisions 12–14
+### Stage 5a — Solver changes from decisions 12 to 14
 
 The seed-42 runs of Stage 5 and the probe in
-`docs/references/sessions/2026-11-06-free-ga-moves.md` showed that the GA's blind moves
-fail on a nearly full cluster, that free admission ends behind the walk, and that the
-walk's lead over Best-Fit comes from its repair. Decisions 12–14 respond. Each task is in
-`BACKLOG.md`:
+`docs/references/sessions/2026-11-06-free-ga-moves.md` showed three problems:
 
-- **X-8.** The place, move, and swap operators choose only targets where the Pod fits,
-  and the initial population starts without a breach. Weights and GA settings stay as
-  they are. On the seed-42 walk and FFD seed, no unplaced Pod fits anywhere, so the place
-  move does nothing until a trade or an unplace makes room. This change stops blind moves
-  from discarding a child. It does not promise a gain. Uniform crossover also breaches,
-  in 135 to 160 of 300 trials, and stays out of the decision's scope. X-8 reports its
-  breach rate after the change, and the maintainer decides on it.
+- The blind moves of the GA fail on a cluster that is almost full.
+- Free admission ends behind the walk.
+- The walk is better than Best-Fit because of its repair.
+
+Decisions 12 to 14 correct these problems. `BACKLOG.md` had each task:
+
+- **X-8.** The place, move, and swap operators select only targets where the Pod fits.
+  The initial population starts without a breach. The weights and the GA settings do
+  not change. On the seed-42 walk and FFD seed, no unplaced Pod fits on a node. Thus,
+  the place move does nothing until a trade or an unplace makes space. This change stops
+  blind moves that cause the solver to discard a child. It does not promise a gain.
+  Uniform crossover also breaches capacity, in 135 to 160 of 300 trials. It is not in
+  the scope of the decision. X-8 reports its breach rate after the change, and the
+  maintainer decides about it.
 - **X-9.** A solver flag runs the in-order walk without its depth-1 repair.
 - **X-10.** Free admission starts from the walk.
 
-**Done when:** the three rows are complete, and the Stage 5 solves are repeated so that §6
-holds the cost of the changed solver.
+**Done when:** The three tasks are complete. The Stage 5 solves run again, so that §6
+gives the cost of the changed solver.
 
-### Stage 6 — Experiments
+### Stage 6 — Snapshot experiments
 
-All runs use `default` with seeds 42–51, the published seed set. Nothing is reported for
-fewer than ten seeds without saying so. Kuberina plans a snapshot in one run and is not an
-online scheduler (decision 15), so every experiment runs on the snapshot: the whole 130%
-Pod set of one seed.
+All runs use `default` with seeds 42 to 51, the published seed set. If you report fewer
+than ten seeds, say so. Kuberina plans a snapshot in one run. It is not an online
+scheduler (decision 15). Thus, each experiment runs on the snapshot: the full 130% Pod
+set of one seed.
 
 | ID | Question | Kuberina mode | Compared against | Metric |
 |---|---|---|---|---|
-| **E3** (headline) | How much of the cluster does Kuberina fill when it plans the snapshot? | `free` on the full 130% set, starting from the walk (decision 14) | FGD's published 130% allocation for the same seed (decision 16) | GPU allocation % per seed and mean ± stdev, Pods left out, and the trivial bound min(100%, demand) |
-| **E4** | What does it cost? | E3 runs | Simulator wall clock per cell | Seconds per run, and seconds per placed Pod |
-| **E5** (referee cross-check) | Does the simulator agree with our inspector? | Kuberina's E3 placements, loaded back into the simulator if it accepts pre-bound Pods | Inspector verdict | Allocation and fragmentation as *the simulator* computes them |
+| **E3** (headline) | How much of the cluster does Kuberina fill when it plans the snapshot? | `free` on the full 130% set. It starts from the walk (decision 14). | The published FGD allocation at 130% for the same seed (decision 16) | GPU allocation % for each seed, mean ± standard deviation, Pods not placed, and the trivial bound min(100%, demand) |
+| **E4** | What does it cost? | The E3 runs | The wall clock of each simulator cell | Seconds for each run, and seconds for each placed Pod |
+| **E5** (referee cross-check, optional) | Does the simulator agree with our inspector? | The E3 placements of Kuberina, loaded into the simulator if it accepts Pods that are already bound | The inspector verdict | Allocation and fragmentation as *the simulator* calculates them |
 
-The published per-seed FGD allocations at 130% come from
+The published FGD allocations at 130% for each seed come from
 `experiments/analysis/expected_results/analysis_allo_discrete.csv` in the simulator
 repository:
 
@@ -259,156 +270,162 @@ repository:
 |---|---|---|---|---|---|---|---|---|---|---|
 | FGD, % | 95.29 | 95.32 | 95.44 | 95.48 | 95.49 | 95.27 | 95.37 | 95.47 | 95.35 | 95.43 |
 
-**Snapshots.** The simulator draws each seed's Pod set with `tuneUpPods`, so each snapshot
-comes from one simulator log, read by the adapter. Seeds 42 to 45 have logs. Seeds 46 to
-51 each get one FGD cell, which serves only as the source of the snapshot. Its allocation
-is a check against the published figure: on seed 42, the cell gave 95.29%, the published
-value.
+**Snapshots.** The simulator selects the Pod set of each seed with `tuneUpPods`. Thus,
+each snapshot comes from one simulator log, and the adapter reads it. Seeds 42 to 45 have
+logs. For seeds 46 to 51, one FGD cell for each seed makes the log. The only function of
+that cell is to give the snapshot. Its allocation is a check against the published
+figure. On seed 42, the cell gave 95.29%, the same as the published value.
 
-**Dropped by decision 15.** E1 (first rejection under arrival order), E2 (in-order
-allocation), and the E1 cross-check measured Kuberina under an online rule that is not how
-Kuberina plans. The seed-42 results stay in their session records:
+**Removed by decision 15.** E1 (the first rejection in arrival sequence), E2 (the in-order
+allocation), and the E1 cross-check measured Kuberina with an online rule. Kuberina does
+not plan with that rule. The seed-42 results stay in their session records:
 `2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-e1-cross-check-phase1.md`, and
-`2026-11-28-e1-cross-check-ga.md`. No further runs are made for them.
+`2026-11-28-e1-cross-check-ga.md`. Do not make more runs for them.
 
-E5 is optional and depends on whether the simulator honors `spec.nodeName` on input. If
-it does, it is the strongest result in this plan, because Kuberina's output is then
-scored by the other side's code.
+E5 is optional. It is possible only if the simulator accepts `spec.nodeName` in its
+input. If it is possible, it is the strongest result of this plan, because the code of
+the other side then gives the score of the output of Kuberina.
 
-**Done when:** one session record per experiment, with raw console output under
+**Done when:** One session record for each experiment. The raw console output is in
 `docs/plans/benchmarks/alibaba-gpu-v2023/`.
 
 ### Stage 7 — Paper section
 
-Written only from the Stage 1–6 session records, after they are merged. It reports E3 as
-the comparison, with the information advantage stated in the same sentence as the number,
-and E4 without softening. Per `AGENTS.md`, if a claim drafted here disagrees
-with a record, the claim is wrong.
+Write it only from the session records of Stages 1 to 6, after they are merged. It
+reports E3 as the comparison. The sentence that gives the number also gives the
+information advantage of Kuberina. It reports E4 without softer words. As `AGENTS.md`
+says, if a claim in the paper does not agree with a record, the claim is incorrect.
 
 ---
 
 ## 5. Threats to validity
 
-These are stated now so the paper does not have to discover them later:
+The plan states these threats now. Thus, the paper does not find them later.
 
-- **Offline against online.** E3 measures a different problem from the one FGD solves.
-  Kuberina sees the whole snapshot before it places any Pod, and FGD places each Pod
-  without knowledge of the next. This is how Kuberina works, and the gap between the two
-  figures includes the worth of that knowledge.
-- **Changes after seeing results.** Decisions 12–14 came after Kuberina's first runs on
-  seed 42, which departs from the stance that the protocol is fixed first. They change how
-  the GA searches, what E1 reports, and where E3 starts. They leave the weights and GA
-  settings alone. Decision 15 came after the seed-42 results showed Kuberina behind FGD
-  under arrival order (94.42% with repair, 92.30% without, against 95.29%) and ahead of it
-  on the snapshot (96.24%). Its reason is how Kuberina plans, stated in `README.md`.
-  The paper states each of these decisions and its timing, and the earlier results stay
-  in the session records.
+- **Offline against online.** E3 measures a different problem from the problem of FGD.
+  Kuberina sees the full snapshot before it places a Pod. FGD places each Pod and does
+  not know the next Pod. This is how Kuberina works. The difference between the two
+  figures includes the value of that knowledge.
+- **Changes after the results.** Decisions 12 to 14 came after the first runs of Kuberina
+  on seed 42. This is not the rule that the protocol is fixed first. They change how the
+  GA searches, what E1 reports, and where E3 starts. They do not change the weights or
+  the GA settings. Decision 15 came after the seed-42 results showed these figures:
+    - In arrival sequence, Kuberina was behind FGD: 94.42% with repair and 92.30%
+      without repair, against 95.29%.
+    - On the snapshot, Kuberina was ahead of FGD: 96.24%.
+
+  The reason for decision 15 is how Kuberina plans, as `README.md` states. The paper
+  states each of these decisions and its date. The earlier results stay in the session
+  records.
 - **Departures.** Resolved on 2026-10-31: `data/pod_csv_to_yaml.py` writes no
-  deletion-time annotation (lines 119–120 are commented out), so the benchmark contains
-  arrivals only, and the snapshot at 130% is the whole arrived set.
-- **Tuned clones.** At 130%, about a quarter of the pods are duplicates of real ones. A
-  packer that benefits from identical items gains from that. The gain comes from how the
-  benchmark is built, and production clusters may show less of it.
-- **Dimensions not modeled.** The simulator models CPU, memory and GPU. Kuberina's
-  storage, disk and network dimensions are unconstrained here, so none of Kuberina's
-  8-dimensional machinery is exercised. The paper cites this benchmark for CPU, memory
-  and GPU only.
-- **Heuristic.** Kuberina's GA is stochastic. Each seed is a pair: the trace seed and the
-  solver seed. Both are recorded, and the solver seed is held fixed across trace seeds.
+  deletion-time annotation (lines 119 and 120 are comments). Thus, the benchmark has only
+  arrivals, and the snapshot at 130% is the full set of arrived Pods.
+- **Tuned clones.** At 130%, approximately one quarter of the Pods are copies of real
+  Pods. A packer that gets an advantage from identical items gets an advantage here. The
+  advantage comes from how the benchmark is made. Production clusters can show less of
+  it.
+- **Dimensions that the simulator does not model.** The simulator models CPU, memory,
+  and GPU. Here, the storage, disk, and network dimensions of Kuberina have no
+  constraints. Thus, this benchmark does not test the 8-dimensional model of Kuberina.
+  The paper uses this benchmark only for CPU, memory, and GPU.
+- **Heuristic.** The GA of Kuberina is stochastic. Each seed is a pair: the trace seed
+  and the solver seed. Record the two seeds. The solver seed does not change between
+  trace seeds.
 
 ---
 
 ## 6. Budget
 
 Stage 5 measured one solve on seed 42 at `e5f520f`
-(`docs/references/sessions/2026-11-03-alibaba-scale-check.md`). Ten-seed figures multiply
-that cost; other seeds may differ. Stage 5a changes the GA and the start of E3, so it
-replaces the E3 row.
+(`docs/references/sessions/2026-11-03-alibaba-scale-check.md`). For ten seeds, multiply
+that cost. Different seeds can have a different cost. Stage 5a changed the GA and the
+start of E3. Thus, the E3 row below comes from Stage 5a.
 
 | Item | Cost |
 |---|---|
-| Stage 1, 3 cells | ~30 min on 2 vCPU |
-| Stage 1, all 6 policies × 10 seeds, if the published values do not reproduce | ~10 h at the README's rate, parallelizable |
-| E3, one free-admission solve | 2,102 s per seed on 4 vCPU at `d7521ee`, no early stop, about 5.3 h for seeds 43–51 |
-| Inspector, per blueprint | 20.46 s for the free-admission blueprint of seed 42 at `d7521ee` |
-| Simulator, six FGD cells for the snapshots of seeds 46–51 | about 47 min per pair of cells on 4 vCPU (`x6-simulator/cells_seeds43-51.time`), about 2.3 h |
+| Stage 1, 3 cells | Approximately 30 min on 2 vCPU |
+| Stage 1, all 6 policies × 10 seeds, if the published values do not reproduce | Approximately 10 h at the rate of the README, in parallel if possible |
+| E3, one free-admission solve | 2,102 s for each seed on 4 vCPU at `d7521ee`, no early stop. Approximately 5.3 h for seeds 43 to 51. |
+| Inspector, for each blueprint | 20.46 s for the free-admission blueprint of seed 42 at `d7521ee` |
+| Simulator, six FGD cells for the snapshots of seeds 46 to 51 | Approximately 47 min for each pair of cells on 4 vCPU (`x6-simulator/cells_seeds43-51.time`). Approximately 2.3 h. |
 
 ---
 
-## 7. Beyond the default trace
+## 7. After the default trace
 
-The order is fixed by issue #24, and none of it starts before Stage 7:
+Issue #24 sets this sequence. No item starts before Stage 7:
 
-1. The `gpuspec*` variants. GPU-type constraints are an OR over models
-   (`V100M16|V100M32`), and IR v1's `nodeSelector` is equality-only. Supporting them
-   needs a selector extension, which is a separate ROADMAP item.
-2. `cluster-trace-gpu-v2026`, after its schema is read. Pod-level records mean a replay.
-   Aggregate fact tables mean a synthetic generator calibrated to them.
-3. `cluster-trace-v2018` container metadata, as the first real input for the `observed`
-   block (K-1).
+1. The `gpuspec*` variants. A GPU-type constraint is an OR of models
+   (`V100M16|V100M32`). The `nodeSelector` of IR v1 accepts only equality. Thus, these
+   variants need a selector extension. That extension is a different ROADMAP item.
+1. `cluster-trace-gpu-v2026`, after a study of its schema. If it has records for each
+   Pod, replay them. If it has only aggregate tables, make a synthetic generator that
+   agrees with them.
+1. The container metadata of `cluster-trace-v2018`, as the first real input for the
+   `observed` block (K-1).
 
 ## 8. Decisions
 
-Settled by the maintainer on 2026-10-31:
+The maintainer made these decisions on 2026-10-31:
 
-1. **E1 is the headline comparison.** Superseded by decision 15.
-2. **The external simulator is built and run on the maintainer's workstation**, the
-   same machine that produces Kuberina's own benchmark records.
-3. **Stages 3 and 4 belong to Phase 2 (v0.4.0).** The IR fields they add are additive
-   under ADR-0002 and land after v0.3.0 fixes the v1 surface.
+1. **E1 is the headline comparison.** Decision 15 replaces this decision.
+1. **The external simulator is built and runs on the workstation of the maintainer.**
+   That workstation also makes the benchmark records of Kuberina.
+1. **Stages 3 and 4 are part of Phase 2 (v0.4.0).** The IR fields that they add are
+   additive under ADR-0002. They come after v0.3.0 fixes the v1 surface.
 
-Settled by the maintainer on 2026-11-01, for Stage 4:
+The maintainer made these decisions on 2026-11-01, for Stage 4:
 
-4. **In-order admission means skip and continue.** Pod *i* is admitted if, and only if,
-   the Pods admitted before it plus *i* can be packed. Kuberina may move Pods it has
-   already admitted; a rejected Pod stays rejected. This is FGD's rule plus
-   re-planning, which is what E2 measures.
-5. **Arrival order is an IR field,** an optional `arrival` on a declaration.
-6. **`kuberina-forge out` refuses a blueprint with unplaced Pods.** Admission serves the
-   benchmark; applying a partial plan to a cluster is out of scope.
+4. **In-order admission means "skip and continue".** Pod *i* is admitted only if the
+   Pods admitted before it, together with *i*, can be packed. Kuberina can move Pods
+   that it admitted before. A rejected Pod stays rejected. This is the rule of FGD, with
+   re-planning. E2 measured it.
+5. **Arrival sequence is an IR field:** an optional `arrival` on a declaration.
+6. **`kuberina-forge out` does not accept a blueprint with unplaced Pods.** Admission is
+   for the benchmark. To apply a partial plan to a cluster is out of scope.
 
-Settled by the maintainer on 2026-11-02, for S-2 and Stage 6:
+The maintainer made these decisions on 2026-11-02, for S-2 and Stage 6:
 
-7. **Fragmentation counts milli-GPU stranded on devices,** in the fitness term and in
-   the in-order walk's choice of node. Both affect what later Pods can use, and E1 and
-   E2 depend on the walk.
-8. **The unplaced-Pod charge keeps its dominance formula:** `W × (1 + gpu / g_min)`,
-   with `W = 2 × (w_node + w_frag × C_max)`, so that placing any Pod outweighs freeing
-   any node. S-2 computes `C_max` and `g_min` on the instance and records the
-   derivation. On seed 42, `g_min` is 50 milli-GPU, so one GPU of unplaced demand costs
-   20 times the per-Pod charge.
-9. **Free admission gains a swap operator** that declines one placed Pod and places
-   several unplaced Pods in one move. `UNPLACE_SHARE` stays 0.2 and is recorded as
-   untuned.
-10. **E1 is measured by one in-order walk per seed.** The binary search runs on seed 42
-    only, as a cross-check (ADR-0003). Superseded by decision 15.
-11. **The GA must beat the walk.** If the seed-42 cross-check finds no later boundary
-    with the GA than the walk's first rejection, the GA is planned for deprecation,
-    sunset, and removal (ADR-0003). Superseded by decision 17.
+7. **Fragmentation counts the milli-GPU that is stranded on devices.** It is in the
+   fitness term and in the node selection of the in-order walk. The two affect what
+   later Pods can use. E1 and E2 used the walk, and E3 starts from the walk.
+8. **The charge for an unplaced Pod keeps its dominance formula:**
+   `W × (1 + gpu / g_min)`, with `W = 2 × (w_node + w_frag × C_max)`. Thus, to place a
+   Pod is always better than to free a node. S-2 calculates `C_max` and `g_min` on the
+   instance and records the derivation. On seed 42, `g_min` is 50 milli-GPU. Thus, one
+   GPU of unplaced demand costs 20 times the charge for one Pod.
+9. **Free admission gets a swap operator.** It removes one placed Pod and places several
+   unplaced Pods in one move. `UNPLACE_SHARE` stays 0.2. It is recorded as not tuned.
+10. **One in-order walk for each seed measures E1.** The binary search runs only on seed
+    42, as a cross-check (ADR-0003). Decision 15 replaces this decision.
+11. **The GA must be better than the walk.** If the seed-42 cross-check finds no later
+    boundary with the GA than the first rejection of the walk, the GA is planned for
+    deprecation, sunset, and removal (ADR-0003). Decision 17 replaces this decision.
 
-Settled by the maintainer on 2026-11-07, after the seed-42 runs of Stage 5 and the probe in
-`docs/references/sessions/2026-11-06-free-ga-moves.md`:
+The maintainer made these decisions on 2026-11-07, after the seed-42 runs of Stage 5 and
+the probe in `docs/references/sessions/2026-11-06-free-ga-moves.md`:
 
-12. **The GA's moves are repaired before E3 and the GA's verdict.** Place, move, and swap
-    choose targets where the Pod fits, and the initial population starts without a breach.
-    Weights and GA settings stay. ADR-0003 needs a GA whose moves work before it judges
-    the GA.
+12. **Repair the moves of the GA before E3 and before the GA verdict.** Place, move, and
+    swap select targets where the Pod fits. The initial population starts without a
+    breach. The weights and the GA settings do not change. ADR-0003 needs a GA with moves
+    that operate correctly before it judges the GA.
 13. **E1 reports the walk with and without repair.** The walk without repair is compared
-    with FGD, because neither moves a placed Pod. The walk with repair shows what moving
-    one admitted Pod is worth. Superseded by decision 15.
-14. **E3 starts from the walk.** Elitism keeps the result from ending behind its start, so
-    the gap to E2 measures what free choice adds. The result is reported as the best found.
+    with FGD, because the two do not move a placed Pod. The walk with repair shows the
+    value of moving one admitted Pod. Decision 15 replaces this decision.
+14. **E3 starts from the walk.** Elitism makes sure that the result does not end behind
+    its start. The result is reported as the best result found.
 
-Settled by the maintainer on 2026-11-28, after the seed-42 results of E1, E2, E3, and
-the E1 cross-check:
+The Founder made these decisions on 2026-11-28, after the seed-42 results of E1, E2, E3,
+and the E1 cross-check:
 
-15. **Kuberina plays on the snapshot.** Kuberina plans a whole snapshot in one run before
-    deployment and is not an online scheduler (`README.md`). E3 becomes the headline;
-    E1, E2, and the E1 cross-check are dropped, and their seed-42 results stay in their
-    records. The GA's verdict was measured under arrival order, and decision 17
-    settles it.
-16. **FGD's figures come from the published file.** The simulator runs only to produce
-    the snapshots that are missing, one FGD cell for each of seeds 46 to 51.
-17. **The GA stays.** Under arrival order, the GA lost the seed-42 cross-check, which
-    decision 15 drops. On the snapshot, the GA raised the seed-42 allocation from 94.42%
-    to 96.24%. ADR-0003 records the decision in its amendment of 2026-11-28.
+15. **Kuberina operates on the snapshot.** Kuberina plans a full snapshot in one run
+    before deployment. It is not an online scheduler (`README.md`). E3 is the headline.
+    E1, E2, and the E1 cross-check are removed from #24. Their seed-42 results stay in
+    their records. The GA verdict came from a measurement in arrival sequence. Decision
+    17 settles it.
+16. **The FGD figures come from the published file.** The simulator runs only to make
+    the snapshots that are missing: one FGD cell for each of seeds 46 to 51.
+17. **The GA stays.** In arrival sequence, the GA lost the seed-42 cross-check. Decision
+    15 removes that cross-check. On the snapshot, the GA increased the seed-42 allocation
+    from 94.42% to 96.24%. ADR-0003 records this decision in its amendment of
+    2026-11-28.

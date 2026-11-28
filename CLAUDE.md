@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-The instructions for AI agents working in this repository are in
-[AGENTS.md](AGENTS.md). Claude Code loads them through the import below.
+[AGENTS.md](AGENTS.md) contains the instructions for AI agents in this repository.
+Claude Code loads that file through the import below.
 
 @AGENTS.md
