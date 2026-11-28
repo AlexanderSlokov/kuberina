@@ -300,7 +300,9 @@ trên hướng này cũng không so được trực tiếp với số đã công
 1. **Chia tầng theo cách nào:** A, B, C hay kết hợp?
 1. **Tầng 2 tối ưu cái gì,** khi tập Pod đã cố định và mọi node đều đang dùng?
 1. **Có mở rộng luật ADR-0003 cho mọi thuật toán tầng 2 không?** Nếu GA thua ở X-7, có thử
-   SA trước khi bỏ hẳn tầng 2 không?
+   SA trước khi bỏ hẳn tầng 2 không? Cập nhật 2026-11-28: GA thua ở X-7 khi xếp theo thứ
+   tự đến, nhưng Founder quyết giữ GA, vì Kuberina lập kế hoạch trên snapshot. Xem
+   [ADR-0003](../adr/0003-ga-must-beat-the-walk.md), bản sửa ngày 2026-11-28.
 1. **Phạm vi lộ trình:** chỉ một bước từ A sang B, hay nhìn trước nhiều thay đổi như lịch
    cảng? Claude nghiêng về làm một bước trước.
 1. **Đơn vị di chuyển:** declaration hay Pod? Câu trả lời có thể buộc phải đổi cách

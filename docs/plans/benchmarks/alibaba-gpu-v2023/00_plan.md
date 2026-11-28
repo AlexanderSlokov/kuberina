@@ -12,7 +12,7 @@ Every figure that reaches `PAPER.md` first appears in a session record under
 
 ## Progress
 
-Updated 2026-11-28. Each finished stage has a session record:
+Updated 2026-11-28, after decision 15. Each finished stage has a session record:
 
 | Stage | Status | Record |
 |---|---|---|
@@ -23,8 +23,8 @@ Updated 2026-11-28. Each finished stage has a session record:
 | S-2. Objective weights on this instance | Done | `docs/references/sessions/2026-11-03-objective-weights.md` |
 | 5. Scale check | Done | `docs/references/sessions/2026-11-03-alibaba-scale-check.md` |
 | 5a. Solver changes from decisions 12–14 | Done | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
-| 6. Experiments E1–E5 | In progress: 8 of 27 simulator cells for seeds 43–51 done | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
-| 6a. E1 cross-check and GA verdict, seed 42 | Done: the GA loses under ADR-0003 | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
+| 6. Experiments E3–E5 on the snapshot (decision 15) | In progress: snapshots exist for seeds 42–45; seed 42 is solved; six simulator cells give seeds 46–51 | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
+| 6a. E1 cross-check and GA verdict, seed 42 | Done: the GA loses under arrival order; decision 15 drops the cross-check, and decision 17 keeps the GA | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
 | 7. Paper section | Waits on stage 6 | — |
 
 S-2 fixed the weights on 2026-11-03. One run on the trace went past its intended stop
@@ -63,19 +63,15 @@ When the plan is complete, PAPER.md gains one evaluation section with evidence:
 1. **The referee is calibrated.** We ran the FGD authors' simulator ourselves and
    reproduced their published figure for FGD on the default trace, within a stated
    tolerance.
-2. **How Kuberina compares under arrival order.** Pods arrive in the same seeded order
-   the simulator uses, and Kuberina may choose only *where* each one goes. We report how
-   far each policy gets before it first rejects a pod. The walk without repair follows
-   FGD's rule, so it is the like-for-like figure. The walk with repair is reported beside
-   it, as the worth of moving one admitted Pod.
-3. **What re-planning is worth.** We report Kuberina's GPU allocation at 130% of
-   capacity under in-order admission, next to FGD's 95.39%. Kuberina may move pods it
-   has already placed and FGD may not, so the label on the figure says so.
-4. **The best offline result found.** We report the best allocation Kuberina reaches
-   when it may choose freely which pods to admit. A heuristic's result is a lower bound
-   on what free admission can reach, so the paper does not call it a ceiling. The only
-   upper bound the plan claims is the trivial one, min(100%, demand).
-5. **The cost.** We report wall clock per run against the simulator's per-decision
+2. **Kuberina's result on the snapshot.** Kuberina receives every Pod of the 130% set
+   at once, chooses which Pods to place, and plans them in one run, as it plans any
+   cluster before deployment. We report its GPU allocation for each seed next to FGD's
+   published allocation for the same seed, 95.39% on average. Kuberina sees every Pod
+   before it decides, and FGD sees one Pod at a time, so the label on the figure says so.
+   A heuristic's result is a lower bound on what the snapshot allows, so the paper does
+   not call it a ceiling. The only upper bound the plan claims is the trivial one,
+   min(100%, demand).
+3. **The cost.** We report wall clock per run against the simulator's per-decision
    latency. If a solve takes minutes, the paper says that Kuberina cannot stand in for
    `kube-scheduler`.
 
@@ -245,31 +241,35 @@ holds the cost of the changed solver.
 ### Stage 6 — Experiments
 
 All runs use `default` with seeds 42–51, the published seed set. Nothing is reported for
-fewer than ten seeds without saying so.
+fewer than ten seeds without saying so. Kuberina plans a snapshot in one run and is not an
+online scheduler (decision 15), so every experiment runs on the snapshot: the whole 130%
+Pod set of one seed.
 
 | ID | Question | Kuberina mode | Compared against | Metric |
 |---|---|---|---|---|
-| **E1** (headline) | How far does each policy get before it first rejects a pod? | Two `in-order` walks per seed, without repair and with it; the first Pod each rejects (ADR-0003, decision 13). | First `failed to schedule` line in each policy's log | Arrived GPU % at first rejection, mean ± stdev over seeds |
-| **E2** | What is moving placed pods worth? | `in-order` on the full 130% set | Published 130% allocation for each policy | GPU allocation %, plus pods rejected |
-| **E3** | What is the best offline result found? | `free` on the full 130% set, starting from the walk (decision 14) | E2, which E3 starts from | GPU allocation %, and the trivial bound min(100%, demand) |
-| **E4** | What does it cost? | E2 runs | Simulator wall clock per seed | Seconds per run, and seconds per placed pod |
-| **E5** (referee cross-check) | Does the simulator agree with our inspector? | Kuberina's E2 placements, loaded back into the simulator if it accepts pre-bound pods | Inspector verdict | Allocation and fragmentation as *the simulator* computes them |
+| **E3** (headline) | How much of the cluster does Kuberina fill when it plans the snapshot? | `free` on the full 130% set, starting from the walk (decision 14) | FGD's published 130% allocation for the same seed (decision 16) | GPU allocation % per seed and mean ± stdev, Pods left out, and the trivial bound min(100%, demand) |
+| **E4** | What does it cost? | E3 runs | Simulator wall clock per cell | Seconds per run, and seconds per placed Pod |
+| **E5** (referee cross-check) | Does the simulator agree with our inspector? | Kuberina's E3 placements, loaded back into the simulator if it accepts pre-bound Pods | Inspector verdict | Allocation and fragmentation as *the simulator* computes them |
 
-E1 is chosen as the headline because it is the only metric where neither side has an
-information advantage over the other: both see the same pods in the same order, and the
-number is the point where they first fail. FGD cannot move a Pod it has placed, so the walk
-without repair is the like-for-like figure. The walk with repair may move one admitted
-Pod to make room, and the paper reports it beside the first figure as the worth of that
-move. On seed 42, the repair moves the first rejection from arrival index 7,653 to 7,775,
-past Best-Fit's 7,727 (`docs/references/sessions/2026-11-06-free-ga-moves.md`).
+The published per-seed FGD allocations at 130% come from
+`experiments/analysis/expected_results/analysis_allo_discrete.csv` in the simulator
+repository:
 
-**E1 cross-check (Stage 6a, seed 42 only, after Stage 5).** A binary search over arrival
-prefixes finds the longest prefix placed in full when the solver re-plans each prefix
-from scratch. Each probe records two verdicts: Phase 1 alone, and Phase 1 followed by
-the GA. The search relies on prefix packability being monotone, which a heuristic may
-break, so it records every probe and reports any non-monotone pair it hits. Its result
-decides the GA's future under ADR-0003: if the walk's first rejection comes at or after
-the GA-based boundary, the GA is planned for deprecation, sunset, and removal.
+| Seed | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| FGD, % | 95.29 | 95.32 | 95.44 | 95.48 | 95.49 | 95.27 | 95.37 | 95.47 | 95.35 | 95.43 |
+
+**Snapshots.** The simulator draws each seed's Pod set with `tuneUpPods`, so each snapshot
+comes from one simulator log, read by the adapter. Seeds 42 to 45 have logs. Seeds 46 to
+51 each get one FGD cell, which serves only as the source of the snapshot. Its allocation
+is a check against the published figure: on seed 42, the cell gave 95.29%, the published
+value.
+
+**Dropped by decision 15.** E1 (first rejection under arrival order), E2 (in-order
+allocation), and the E1 cross-check measured Kuberina under an online rule that is not how
+Kuberina plans. The seed-42 results stay in their session records:
+`2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-e1-cross-check-phase1.md`, and
+`2026-11-28-e1-cross-check-ga.md`. No further runs are made for them.
 
 E5 is optional and depends on whether the simulator honors `spec.nodeName` on input. If
 it does, it is the strongest result in this plan, because Kuberina's output is then
@@ -280,9 +280,9 @@ scored by the other side's code.
 
 ### Stage 7 — Paper section
 
-Written only from the Stage 1–6 session records, after they are merged. It reports E1 as
-the comparison, E2 and E3 with their asymmetries stated in the same sentence as the
-number, and E4 without softening. Per `AGENTS.md`, if a claim drafted here disagrees
+Written only from the Stage 1–6 session records, after they are merged. It reports E3 as
+the comparison, with the information advantage stated in the same sentence as the number,
+and E4 without softening. Per `AGENTS.md`, if a claim drafted here disagrees
 with a record, the claim is wrong.
 
 ---
@@ -291,17 +291,21 @@ with a record, the claim is wrong.
 
 These are stated now so the paper does not have to discover them later:
 
-- **Offline against online.** E2 and E3 measure a different problem from the one FGD
-  solves. Only E1 without repair is like for like. With repair, the walk moves Pods inside
-  the plan, and a running cluster would have to restart them.
+- **Offline against online.** E3 measures a different problem from the one FGD solves.
+  Kuberina sees the whole snapshot before it places any Pod, and FGD places each Pod
+  without knowledge of the next. This is how Kuberina works, and the gap between the two
+  figures includes the worth of that knowledge.
 - **Changes after seeing results.** Decisions 12–14 came after Kuberina's first runs on
   seed 42, which departs from the stance that the protocol is fixed first. They change how
   the GA searches, what E1 reports, and where E3 starts. They leave the weights and GA
-  settings alone. The paper states this, and the earlier results stay in the session
-  records.
+  settings alone. Decision 15 came after the seed-42 results showed Kuberina behind FGD
+  under arrival order (94.42% with repair, 92.30% without, against 95.29%) and ahead of it
+  on the snapshot (96.24%). Its reason is how Kuberina plans, stated in `README.md`.
+  The paper states each of these decisions and its timing, and the earlier results stay
+  in the session records.
 - **Departures.** Resolved on 2026-10-31: `data/pod_csv_to_yaml.py` writes no
   deletion-time annotation (lines 119–120 are commented out), so the benchmark contains
-  arrivals only and E1 can use arrival prefixes.
+  arrivals only, and the snapshot at 130% is the whole arrived set.
 - **Tuned clones.** At 130%, about a quarter of the pods are duplicates of real ones. A
   packer that benefits from identical items gains from that. The gain comes from how the
   benchmark is built, and production clusters may show less of it.
@@ -319,18 +323,15 @@ These are stated now so the paper does not have to discover them later:
 Stage 5 measured one solve on seed 42 at `e5f520f`
 (`docs/references/sessions/2026-11-03-alibaba-scale-check.md`). Ten-seed figures multiply
 that cost; other seeds may differ. Stage 5a changes the GA and the start of E3, so it
-replaces the E2, E3, and cross-check rows.
+replaces the E3 row.
 
 | Item | Cost |
 |---|---|
 | Stage 1, 3 cells | ~30 min on 2 vCPU |
 | Stage 1, all 6 policies × 10 seeds, if the published values do not reproduce | ~10 h at the README's rate, parallelizable |
-| E1, two in-order walks without the GA (ADR-0003) | 14.62 s with repair (`e5f520f`) and 1.58 s without (`7da3068`) per seed, about 2.7 min for ten seeds |
-| E2, one in-order solve with the GA | 244 s per seed at `7da3068`, about 41 min for ten seeds |
-| E3, one free-admission solve | 2,102 s per seed on 4 vCPU at `d7521ee`, no early stop, about 5.8 h for ten seeds |
-| Inspector, per blueprint | about 23 s for in-order, about 10 s for free |
-| E1 cross-check, seed 42 only | ~14 probes, each solved by Phase 1 alone and by Phase 1 with the GA; prefixes are shorter than the full instance, so the upper bound is about 14 × 196 s, or 46 min. Not measured. |
-| Simulator, 27 more cells for seeds 43–51 | about 36 min per cell, about 5.4 h with three in parallel |
+| E3, one free-admission solve | 2,102 s per seed on 4 vCPU at `d7521ee`, no early stop, about 5.3 h for seeds 43–51 |
+| Inspector, per blueprint | 20.46 s for the free-admission blueprint of seed 42 at `d7521ee` |
+| Simulator, six FGD cells for the snapshots of seeds 46–51 | about 47 min per pair of cells on 4 vCPU (`x6-simulator/cells_seeds43-51.time`), about 2.3 h |
 
 ---
 
@@ -350,7 +351,7 @@ The order is fixed by issue #24, and none of it starts before Stage 7:
 
 Settled by the maintainer on 2026-10-31:
 
-1. **E1 is the headline comparison.**
+1. **E1 is the headline comparison.** Superseded by decision 15.
 2. **The external simulator is built and run on the maintainer's workstation**, the
    same machine that produces Kuberina's own benchmark records.
 3. **Stages 3 and 4 belong to Phase 2 (v0.4.0).** The IR fields they add are additive
@@ -380,10 +381,10 @@ Settled by the maintainer on 2026-11-02, for S-2 and Stage 6:
    several unplaced Pods in one move. `UNPLACE_SHARE` stays 0.2 and is recorded as
    untuned.
 10. **E1 is measured by one in-order walk per seed.** The binary search runs on seed 42
-    only, as a cross-check (ADR-0003).
+    only, as a cross-check (ADR-0003). Superseded by decision 15.
 11. **The GA must beat the walk.** If the seed-42 cross-check finds no later boundary
     with the GA than the walk's first rejection, the GA is planned for deprecation,
-    sunset, and removal (ADR-0003).
+    sunset, and removal (ADR-0003). Superseded by decision 17.
 
 Settled by the maintainer on 2026-11-07, after the seed-42 runs of Stage 5 and the probe in
 `docs/references/sessions/2026-11-06-free-ga-moves.md`:
@@ -394,6 +395,20 @@ Settled by the maintainer on 2026-11-07, after the seed-42 runs of Stage 5 and t
     the GA.
 13. **E1 reports the walk with and without repair.** The walk without repair is compared
     with FGD, because neither moves a placed Pod. The walk with repair shows what moving
-    one admitted Pod is worth.
+    one admitted Pod is worth. Superseded by decision 15.
 14. **E3 starts from the walk.** Elitism keeps the result from ending behind its start, so
     the gap to E2 measures what free choice adds. The result is reported as the best found.
+
+Settled by the maintainer on 2026-11-28, after the seed-42 results of E1, E2, E3, and
+the E1 cross-check:
+
+15. **Kuberina plays on the snapshot.** Kuberina plans a whole snapshot in one run before
+    deployment and is not an online scheduler (`README.md`). E3 becomes the headline;
+    E1, E2, and the E1 cross-check are dropped, and their seed-42 results stay in their
+    records. The GA's verdict was measured under arrival order, and decision 17
+    settles it.
+16. **FGD's figures come from the published file.** The simulator runs only to produce
+    the snapshots that are missing, one FGD cell for each of seeds 46 to 51.
+17. **The GA stays.** Under arrival order, the GA lost the seed-42 cross-check, which
+    decision 15 drops. On the snapshot, the GA raised the seed-42 allocation from 94.42%
+    to 96.24%. ADR-0003 records the decision in its amendment of 2026-11-28.

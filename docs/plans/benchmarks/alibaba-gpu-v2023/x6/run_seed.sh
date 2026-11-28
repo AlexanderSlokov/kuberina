@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# X-6: one seed's instance, its four solves (E1 without and with repair, E2, E3), the
-# inspector on each blueprint, and the E1/E2 figures. Usage: run_seed.sh <seed> <work-dir>
-# Run from anywhere; pin it with taskset. Seed 42's E3 is X-10 (x10-seed42/), so it is skipped.
+# X-6 (plan decision 15): one seed's snapshot, Kuberina's snapshot solve (--admission free),
+# the inspector on its blueprint, and its GPU allocation. Usage: run_seed.sh <seed> <work-dir>
+# Run from anywhere; pin it with taskset. Seed 42's solve is X-10 (x10-seed42/), so it is
+# reused; its adapter run checks that the snapshot still hashes as recorded.
 set -u
 seed="$1"; work="$2"
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -11,11 +12,18 @@ instance="$repo/bench/alibaba/out/seed$seed"; dest="$bench/x6/seed$seed"
 solver="$repo/solver/target/release/kuberina-solver"
 mkdir -p "$work" "$dest"
 
+# Every policy log of the seed offers the same Pods in the same order; the adapter checks it.
+# The order FGD, BestFit, Random is fixed: the adapter names the logs in the files it writes,
+# so a different order changes the seed-42 hashes.
+log_args=()
+for policy_dir in 06-FGD 05-BestFit 01-Random; do
+    log="$logs/$policy_dir/simon.log.gz"
+    [ -f "$log" ] && log_args+=(--log "${policy_dir#0?-}=$log")
+done
 (cd "$repo/bench" && uv run -q --with pyyaml python -m alibaba.adapter \
     --nodes alibaba/data/openb_node_list_gpu_node.csv --pods alibaba/data/openb_pod_list_default.csv \
-    --log "FGD=$logs/06-FGD/simon.log.gz" --log "BestFit=$logs/05-BestFit/simon.log.gz" \
-    --log "Random=$logs/01-Random/simon.log.gz" --out "$instance") > "$dest/adapter.txt" 2>&1 || exit 1
-sha256sum "$instance"/infra.yaml "$instance"/workloads.yaml > "$dest/instance.sha256"
+    "${log_args[@]}" --out "$instance") > "$dest/adapter.txt" 2>&1 || exit 1
+(cd "$instance" && sha256sum infra.yaml workloads.yaml) > "$dest/instance.sha256"
 
 solve() {  # solve <name> <solver flags...>
     local name="$1"; shift
@@ -30,19 +38,14 @@ solve() {  # solve <name> <solver flags...>
     gzip -9 -c "$dir/kuberina_solution.yaml" > "$dest/$name/kuberina_solution.yaml.gz"
 }
 
-solve e1-no-repair --admission in-order --no-repair --no-ga
-solve e1-repair --admission in-order --no-ga
-solve e2 --admission in-order
-blueprints=(--blueprint "e1-no-repair=$work/e1-no-repair/kuberina_solution.yaml"
-            --blueprint "e1-repair=$work/e1-repair/kuberina_solution.yaml"
-            --blueprint "e2=$work/e2/kuberina_solution.yaml")
 if [ "$seed" = 42 ]; then
-    gzip -dc "$bench/x10-seed42/kuberina_solution.yaml.gz" > "$work/x10.yaml"
-    blueprints+=(--blueprint "e3=$work/x10.yaml")
+    gzip -dc "$bench/x10-seed42/kuberina_solution.yaml.gz" > "$work/snapshot.yaml"
+    blueprint="$work/snapshot.yaml"
 else
-    solve e3 --admission free
-    blueprints+=(--blueprint "e3=$work/e3/kuberina_solution.yaml")
+    solve snapshot --admission free
+    blueprint="$work/snapshot/kuberina_solution.yaml"
 fi
 (cd "$repo/bench" && uv run -q --with pyyaml python -m alibaba.rejection_metrics \
-    --sequence "$instance/sequence.csv" --infra "$instance/infra.yaml" "${blueprints[@]}") > "$dest/metrics.json"
+    --sequence "$instance/sequence.csv" --infra "$instance/infra.yaml" \
+    --blueprint "snapshot=$blueprint") > "$dest/metrics.json"
 echo "$(date -Is) seed=$seed done" >> "$bench/x6/progress.txt"

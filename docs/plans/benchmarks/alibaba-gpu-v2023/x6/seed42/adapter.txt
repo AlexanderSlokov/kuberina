@@ -1,0 +1,4 @@
+nodes: 1213
+pods: 10866
+GPU demand written and logged: 8075080 milli-GPU
+wrote /home/stella/workspace/kuberina/bench/alibaba/out/seed42/infra.yaml, /home/stella/workspace/kuberina/bench/alibaba/out/seed42/workloads.yaml, /home/stella/workspace/kuberina/bench/alibaba/out/seed42/sequence.csv

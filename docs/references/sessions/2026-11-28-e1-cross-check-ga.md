@@ -9,6 +9,11 @@
 **Raw output:** `docs/plans/benchmarks/alibaba-gpu-v2023/x7-seed42-ga/` and
 `docs/plans/benchmarks/alibaba-gpu-v2023/x6-simulator/`.
 
+> [!NOTE]
+> After this session, the plan dropped every arrival-order experiment (plan, decision 15),
+> because Kuberina plans a whole snapshot in one run. The figures below stand as measured.
+> The Founder then kept the GA (ADR-0003, amendment of 2026-11-28).
+
 ## What was measured
 
 This session ran the X-7 binary search again, with the command of

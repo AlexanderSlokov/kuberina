@@ -1,6 +1,6 @@
 # ADR-0003 — The genetic algorithm stays only if it beats the in-order walk
 
-**Status:** Accepted — 2026-11-02, amended 2026-11-07
+**Status:** Accepted — 2026-11-02, amended 2026-11-07 and 2026-11-28. Outcome: the GA stays.
 **Deciders:** Dinh Tan Dung
 **Affects:** `solver/src/phase2_ga.rs`, `solver/src/admission.rs`, the #24 plan
 (`docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`), experiment E1, issue
@@ -78,6 +78,25 @@ judge those moves. The following changes apply:
 1. E1 reports the walk with and without repair (plan, decision 13). The verdict in this
    ADR keeps comparing the GA with the walk with repair, because both may re-plan.
 
+### Amendment of 2026-11-28
+
+The seed-42 cross-check ran at `a0028f0`
+(`docs/references/sessions/2026-11-28-e1-cross-check-ga.md`). With the GA, the longest
+prefix placed in full lies between 7,537 and 7,666 Pods. The walk with repair places the
+first 7,775. The condition for removal in decision 3 therefore holds under arrival order.
+
+The same day, the #24 plan dropped every arrival-order experiment (plan, decision 15).
+Kuberina plans a whole snapshot in one run before deployment (`README.md`), so arrival
+order does not describe how it plans. On the snapshot of seed 42, the GA raised the GPU
+allocation from 94.42% to 96.24% and lowered the fitness by 5.22%
+(`docs/references/sessions/2026-11-27-free-admission-from-walk.md`).
+
+The Founder decides:
+
+1. **The GA stays.** Decision 3 does not apply, and no deprecation, sunset, or removal
+   item enters `ROADMAP.md`.
+1. The cross-check result stays on record as measured.
+
 ## Consequences
 
 - E1 costs two walks per seed since the amendment. The solver needs a way to stop after the walk, so that
@@ -86,6 +105,8 @@ judge those moves. The following changes apply:
   and cost are reported from the seed-42 run.
 - The GA stays in the solver until the seed-42 result exists. Its removal, if the
   condition holds, goes through ROADMAP and BACKLOG like any other change.
+- Since the amendment of 2026-11-28, the GA stays in the solver, and the #24 experiments
+  measure it on the snapshot.
 - MSC Irina remains the regression check. A solver without the GA must reproduce the
   FFD seed fitness of 1,587,653.1260 (full packing) and 2,311,466.1293
   (`--headroom 20`), because those values come from Phase 1.

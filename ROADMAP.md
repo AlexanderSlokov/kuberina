@@ -47,12 +47,12 @@ The frontend "Forge" component. Scope is fixed by [ADR-0001](docs/explanation/ad
 
 [ ] **External Validation on Production Traces** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)). Run Kuberina on Alibaba's production-scale cluster data, and report what its results mean next to the Alibaba team's published results.
   - Plan: `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`.
-  - *Alibaba `cluster-trace-gpu-v2023`:* compare with FGD and its baselines in the FGD authors' simulator, after reproducing FGD's published result. The simulator reproduces FGD's seed-42 result, and the trace adapter writes the instance as IR. **Shipped.** The scale check is done, and the comparison runs (E1–E5) are next.
+  - *Alibaba `cluster-trace-gpu-v2023`:* compare with FGD and its baselines in the FGD authors' simulator, after reproducing FGD's published result. The simulator reproduces FGD's seed-42 result, and the trace adapter writes the instance as IR. **Shipped.** The scale check is done. Kuberina plans each seed's whole snapshot in one run, and the ten-seed snapshot runs against FGD's published figures are next.
   - *Per-device GPU model:* a fractional GPU request must fit on a single device. **Shipped.**
   - *Admission:* the solver can leave pods unplaced when demand exceeds capacity, in arrival order or freely. **Shipped.**
   - *Objective weights for the trace:* derive every weight, the unplaced-Pod charge included, from the Alibaba instance, count milli-GPU stranded on devices, and fix them before Kuberina's first run on it. **Shipped.**
-  - *GA moves that respect capacity:* place, move, and swap choose targets where the Pod fits, before the GA is judged on the trace.
-  - *The GA's verdict:* on seed 42, compare the in-order walk with a GA-based re-plan. If the GA finds no later first rejection, deprecate, sunset, and remove it ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)).
+  - *GA moves that respect capacity:* place, move, and swap choose targets where the Pod fits, before the GA is judged on the trace. **Shipped.**
+  - *The GA's verdict:* on seed 42, compare the in-order walk with a GA-based re-plan. **Done.** The GA lost under arrival order, which the plan then dropped, and the Founder kept the GA ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)).
   - *Later traces:* `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
 
 [ ] **Memory safety and clearer names** ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28)). Let operators choose how much protection from OOM kills a plan gives, and give the operator-facing names a meaning without project history. Both changes ship together, after #28 is settled.

@@ -131,7 +131,7 @@ These items run last, by the rule at the top of this file.
 
 | ID | Task | Touches | Depends on | Done when |
 |---|---|---|---|---|
-| X-6 | Experiments E1–E5; E1 by two in-order walks per seed, without repair and with it (ADR-0003); E3 from the walk | `bench/alibaba/`, `docs/references/sessions/` | — | One session record per experiment, seeds 42–51 |
+| X-6 | Experiments E3–E5 on the snapshot (plan decisions 15 and 16): one free-admission solve per seed, compared with FGD's published allocation for that seed | `bench/alibaba/`, `docs/references/sessions/` | — | One session record per experiment, seeds 42–51 |
 
 ---
 
