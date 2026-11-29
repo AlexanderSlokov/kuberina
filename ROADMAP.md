@@ -101,23 +101,22 @@ published results of the Alibaba team.
 
   - Plan: `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`.
   - *Alibaba `cluster-trace-gpu-v2023`:* The FGD simulator gives the published seed-42
-    result of FGD. The trace adapter writes the instance as IR. **Shipped.** The scale
-    check is complete. Next: for each of the ten published seeds, Kuberina plans the full
-    snapshot in one run. The result is compared with the published FGD allocation of
-    that seed.
+    result of FGD. The trace adapter writes the instance as IR. **Shipped.** Next:
+    measure pre-deployment node consolidation at 60% to 90% GPU demand (100% of Pods
+    placed) and the 130% overload capacity ceiling on independent seeds 43 to 51 (seed 42
+    isolated for calibration).
   - *GPU model for each device:* A fractional GPU request must fit on one device.
     **Shipped.**
   - *Admission:* When the demand is more than the capacity, the solver can leave Pods
     unplaced, in arrival sequence or by free selection. **Shipped.**
-  - *Objective weights for the trace:* Derive each weight from the Alibaba instance,
-    also the charge for an unplaced Pod. Count the milli-GPU that is stranded on devices.
-    Fix the weights before the first run of Kuberina on the trace. **Shipped.**
-  - *GA moves in capacity:* Place, move, and swap select targets where the Pod fits.
-    **Shipped.**
+  - *Snapshot packing and overload operators:* Free admission plans from a device-aware
+    best-fit decreasing seed without reading `arrival`, places GPU Pods before CPU-only
+    Pods, allows the trade move to evict CPU-only Pods on GPU nodes, aligns unplaced
+    weights with GPU capacity, and keeps crossover within capacity.
   - *The verdict on the GA:* On seed 42, compare the in-order walk with a re-plan by the
-    GA. **Done.** The GA lost in arrival sequence. The plan then removed arrival
-    sequence from #24, and the Founder kept the GA
-    ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)).
+    GA. **Done.** The GA lost in arrival sequence. The Founder kept the GA
+    ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)) and reports Phase 1
+    alone next to Phase 1 with the GA on the snapshot experiments.
   - *Later traces:* `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
 
 [ ] **Memory safety and clearer names** ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28)).

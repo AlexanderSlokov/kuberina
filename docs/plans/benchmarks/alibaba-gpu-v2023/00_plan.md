@@ -13,7 +13,7 @@ made the figure.
 
 ## Progress
 
-Updated 2026-11-28, after decision 17. Each completed stage has a session record:
+Updated 2026-11-29, after decision 20. Each completed stage has a session record:
 
 | Stage | Status | Record |
 |---|---|---|
@@ -23,9 +23,10 @@ Updated 2026-11-28, after decision 17. Each completed stage has a session record
 | 4. Admission (G2, G3) | Done | `docs/references/sessions/2026-11-01-admission.md` |
 | S-2. Objective weights on this instance | Done | `docs/references/sessions/2026-11-03-objective-weights.md` |
 | 5. Scale check | Done | `docs/references/sessions/2026-11-03-alibaba-scale-check.md` |
-| 5a. Solver changes from decisions 12 to 14 | Done | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
-| 6. Snapshot experiments E3 to E5 (decision 15) | In progress: seeds 42 to 45 have snapshots. Seed 42 is solved. Six simulator cells make the snapshots of seeds 46 to 51. | `docs/references/sessions/2026-11-27-free-admission-from-walk.md` |
-| 6a. E1 cross-check and GA verdict, seed 42 | Done. The GA lost in arrival sequence. Decision 15 removes the cross-check from #24. Decision 17 keeps the GA. | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
+| 5a. Solver changes from decisions 12 to 14 | Done (decision 14 superseded by decision 18) | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
+| 5b. Snapshot packing, CPU-only swap, GPU objective, and capacity crossover (decisions 18 and 19) | In progress | — |
+| 6. Consolidation (E1-C) and 130% overload ceiling (E2-O, seeds 43 to 51; decision 20) | In progress | — |
+| 6a. Arrival-order cross-check and GA verdict, seed 42 | Done. Kept on record. | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
 | 7. Paper section | Waits for stage 6 | — |
 
 S-2 fixed the weights on 2026-11-03. During the work on the weights, one run on the
@@ -249,44 +250,44 @@ Decisions 12 to 14 correct these problems. `BACKLOG.md` had each task:
 **Done when:** The three tasks are complete. The Stage 5 solves run again, so that §6
 gives the cost of the changed solver.
 
-### Stage 6 — Snapshot experiments
+### Stage 5b — Snapshot packing and overload operators (decisions 18 and 19)
 
-All runs use `default` with seeds 42 to 51, the published seed set. If you report fewer
-than ten seeds, say so. Kuberina plans a snapshot in one run. It is not an online
-scheduler (decision 15). Thus, each experiment runs on the snapshot: the full 130% Pod
-set of one seed.
+An audit on 2026-11-29 found three defects in the Stage 5a configuration:
 
-| ID | Question | Kuberina mode | Compared against | Metric |
+1. `--admission free` read `arrival` and started from the in-order walk. Real manifests
+   from `kuberina-forge in` have no `arrival`, so they fell back to FFD at 93.05% GPU.
+1. `ffd_with_admission` placed CPU-only Pods ahead of fractional-GPU Pods on GPU nodes,
+   and `trade_random_gpu_pod` filtered out `gpu == 0` Pods. Thus, 1,428 CPU-only Pods
+   occupied 25,372 CPU cores on GPU nodes and could not be traded out.
+1. `unplaced_term` valued any Pod at `0.05` GPU, trading GPU allocation for Pod count,
+   and `uniform_crossover` breached capacity on half of its trials.
+
+Stage 5b fixes all three before Stage 6 runs. MSC Irina FFD seed fitness stays identical
+to the last digit.
+
+### Stage 6 — Two complementary snapshot experiments (decision 20)
+
+Kuberina is an offline pre-deployment planner. Stage 6 evaluates two distinct questions:
+
+| ID | Question | Input data | Compared against | Metrics |
 |---|---|---|---|---|
-| **E3** (headline) | How much of the cluster does Kuberina fill when it plans the snapshot? | `free` on the full 130% set. It starts from the walk (decision 14). | The published FGD allocation at 130% for the same seed (decision 16) | GPU allocation % for each seed, mean ± standard deviation, Pods not placed, and the trivial bound min(100%, demand) |
-| **E4** | What does it cost? | The E3 runs | The wall clock of each simulator cell | Seconds for each run, and seconds for each placed Pod |
-| **E5** (referee cross-check, optional) | Does the simulator agree with our inspector? | The E3 placements of Kuberina, loaded into the simulator if it accepts Pods that are already bound | The inspector verdict | Allocation and fragmentation as *the simulator* calculates them |
+| **Experiment 1** (Consolidation) | How many GPU servers can Kuberina free when 100% of Pods are placed (`unplaced = 0`, matching `kuberina-forge out`)? | Arrival prefixes at 60%, 70%, 80%, and 90% GPU capacity on seeds 42 to 45, with `arrival` ignored by Kuberina | FGD, Best-Fit, and Random on the exact same Pod sets | Active nodes (`unplaced = 0` verified by the inspector), nodes freed vs FGD and Best-Fit, stranded GPU, and wall clock |
+| **Experiment 2** (130% Overload Ceiling) | What capacity ceiling does offline selection reach at 130% demand, and what does the GA add over Phase 1? | Full 130% snapshots on **independent test seeds 43 to 51** (seed 42 isolated as calibration seed) | Three columns: (1) published FGD online, (2) Kuberina Phase 1 offline BFD (`--no-ga`), and (3) Kuberina Phase 1 + Phase 2 GA (without reading `arrival`) | GPU allocation % per seed, mean ± standard deviation over seeds 43 to 51, Pods placed, inspector verdict, and wall clock |
 
 The published FGD allocations at 130% for each seed come from
 `experiments/analysis/expected_results/analysis_allo_discrete.csv` in the simulator
 repository:
 
-| Seed | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 |
+| Seed | 42 (cal.) | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | FGD, % | 95.29 | 95.32 | 95.44 | 95.48 | 95.49 | 95.27 | 95.37 | 95.47 | 95.35 | 95.43 |
 
-**Snapshots.** The simulator selects the Pod set of each seed with `tuneUpPods`. Thus,
-each snapshot comes from one simulator log, and the adapter reads it. Seeds 42 to 45 have
-logs. For seeds 46 to 51, one FGD cell for each seed makes the log. The only function of
-that cell is to give the snapshot. Its allocation is a check against the published
-figure. On seed 42, the cell gave 95.29%, the same as the published value.
+**Snapshots.** A standalone Go tool reproduces the simulator's `tuneUpPods` and
+`rand.Shuffle` sequence (`GODEBUG=randseednop=0`). It is verified Pod-for-Pod against
+all 43,335 logged arrivals of seeds 42 to 45 before generating seeds 46 to 51.
 
-**Removed by decision 15.** E1 (the first rejection in arrival sequence), E2 (the in-order
-allocation), and the E1 cross-check measured Kuberina with an online rule. Kuberina does
-not plan with that rule. The seed-42 results stay in their session records:
-`2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-e1-cross-check-phase1.md`, and
-`2026-11-28-e1-cross-check-ga.md`. Do not make more runs for them.
-
-E5 is optional. It is possible only if the simulator accepts `spec.nodeName` in its
-input. If it is possible, it is the strongest result of this plan, because the code of
-the other side then gives the score of the output of Kuberina.
-
-**Done when:** One session record for each experiment. The raw console output is in
+**Done when:** Session records cover Experiment 1 and Experiment 2, with all blueprints
+verified by `inspector/inspector.py` and raw output in
 `docs/plans/benchmarks/alibaba-gpu-v2023/`.
 
 ### Stage 7 — Paper section
@@ -429,3 +430,19 @@ and the E1 cross-check:
     15 removes that cross-check. On the snapshot, the GA increased the seed-42 allocation
     from 94.42% to 96.24%. ADR-0003 records this decision in its amendment of
     2026-11-28.
+
+The Founder made these decisions on 2026-11-29, after an independent audit of the
+Stage 5a solver and the `x6` protocol:
+
+18. **Free admission does not read `arrival`.** Supersedes decision 14. `--admission free`
+    starts from Kuberina's own device-aware BFD placement so that manifests without
+    `arrival` plan identically to benchmark inputs.
+19. **Fix CPU-only blocking, GPU objective alignment, and crossover breaches.** Phase 1
+    places GPU Pods before CPU-only Pods on GPU-device clusters, `trade_random_gpu_pod`
+    may evict CPU-only Pods on GPU nodes, unplaced weights prioritize GPU capacity over
+    zero-GPU Pod count, and crossover keeps offspring within node capacity.
+20. **Report two experiments and isolate seed 42.** Experiment 1 measures pre-deployment
+    node consolidation at 60%, 70%, 80%, and 90% GPU demand (`unplaced = 0`) against
+    FGD, Best-Fit, and Random. Experiment 2 measures the 130% overload capacity ceiling
+    on independent test seeds 43 to 51 (with seed 42 isolated as the calibration seed),
+    reporting FGD online, Kuberina Phase 1 BFD, and Kuberina Phase 1 + GA side by side.

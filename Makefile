@@ -12,6 +12,7 @@
 # The only component that speaks Kubernetes. A CLI, never a controller: ADR-0001.
 forge-build:
 	go build -o bin/kuberina-forge ./forge/cmd/kuberina-forge
+	go build -o bin/alibaba-tune-sequence ./forge/cmd/alibaba-tune-sequence
 
 forge-test:
 	go test ./forge/...

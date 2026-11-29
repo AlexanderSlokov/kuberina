@@ -326,10 +326,9 @@ error that names both.
 
 Under `in-order` admission (§4.1), the planner admits Pods in this order, and a
 declaration without `arrival` is an error that names the declaration. Under `free`
-admission, the order does not restrict which Pods are placed, and a planner may use it
-to build its first placement. Kuberina does so when every declaration has `arrival`:
-it walks the Pods in this order, and it starts from first-fit decreasing (FFD)
-otherwise. Without admission, `arrival` changes nothing.
+admission and without admission, `arrival` changes nothing: the planner builds its
+initial placement from the declarations alone so that benchmark inputs with `arrival`
+plan identically to manifest inputs without it.
 
 ---
 
