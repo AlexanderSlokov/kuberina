@@ -234,6 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         python -m alibaba.overload_eval --ir-root alibaba/out --discrete-csv ... --out ...
     """
     args = _parse_args(argv)
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     args.solver = args.solver.resolve()
     args.inspector = args.inspector.resolve()
