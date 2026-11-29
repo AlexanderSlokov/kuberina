@@ -360,25 +360,33 @@ fn no_repair_on_a_run_that_does_not_walk_is_an_error() {
     );
 }
 
-/// X-10 done-when, on the fixture: free admission starts from the walk when every Pod has
-/// `arrival`, and the in-order rule is not enforced on the result.
+/// X-12 done-when: free admission ignores `arrival` and produces the exact same
+/// blueprint whether declarations carry `arrival` or omit it.
 #[test]
-fn free_admission_starts_from_the_walk_when_every_pod_has_arrival() {
+fn free_admission_ignores_arrival_and_matches_manifest_without_arrival() {
     let flags = ["--admission", "free", "--no-ga"];
-    let run = run_plan_cli("free-walk", ADMISSION_INFRA, ADMISSION_WORKLOADS, &flags);
-    assert!(run.succeeded, "{}", run.stderr);
-    assert!(
-        run.stderr
-            .contains("Phase 1 seed: the in-order walk with depth-1 repair"),
-        "{}",
-        run.stderr
+    let with_arrival = run_plan_cli(
+        "free-with-arr",
+        ADMISSION_INFRA,
+        ADMISSION_WORKLOADS,
+        &flags,
     );
+    assert!(with_arrival.succeeded, "{}", with_arrival.stderr);
     assert!(
-        !run.stderr.contains("Timing: in-order rule"),
+        !with_arrival
+            .stderr
+            .contains("Phase 1 seed: the in-order walk"),
         "{}",
-        run.stderr
+        with_arrival.stderr
     );
-    assert!(run.blueprint.is_some_and(|b| b.contains("admission: free")));
+
+    let (nodes, mut pods) = admission_fixture();
+    let seed_with = ffd_with_admission(&pods, &nodes, &FfdWeights::default());
+    for pod in &mut pods {
+        pod.arrival = None;
+    }
+    let seed_without = ffd_with_admission(&pods, &nodes, &FfdWeights::default());
+    assert_eq!(seed_with.assignment, seed_without.assignment);
 }
 
 #[test]

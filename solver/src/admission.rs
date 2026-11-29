@@ -170,10 +170,16 @@ fn shape_of(pod: &Pod) -> Shape {
 
 /// FFD that leaves a Pod unplaced when it fits nowhere, instead of overflowing a node.
 ///
+/// On clusters where a node declares `gpu_devices`, delegates to `overload_device_seed`
+/// so GPU Pods pack before CPU-only Pods without reading `Pod::arrival` (backlog X-12).
+///
 /// ```ignore
 /// let seed = ffd_with_admission(&pods, &nodes, &FfdWeights::default());
 /// ```
 pub fn ffd_with_admission(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Blueprint {
+    if nodes.iter().any(|n| n.gpu_devices.is_some()) {
+        return crate::device_bfd::overload_device_seed(pods, nodes);
+    }
     let mut packing = Packing::new(pods, nodes);
     for pod_idx in ffd_order(pods, nodes, weights) {
         if let Some(node_idx) = packing.first_fit_node(pod_idx) {

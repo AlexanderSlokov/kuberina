@@ -14,6 +14,7 @@ use rayon::prelude::*;
 
 use crate::csp::node_within_capacity;
 use crate::fitness::compute_fitness;
+use crate::ga_crossover::crossover_within_capacity;
 use crate::ga_mutation::mutate_within_capacity;
 use crate::model::{Blueprint, FitnessWeights, GaConfig, Node, Pod, PodGroup, UNPLACED};
 use crate::phase1_ffd::compute_node_loads;
@@ -252,7 +253,14 @@ fn evaluate_all(
     });
 }
 
-/// Produce offspring via selection, crossover, and mutation.
+struct ChildPlan {
+    p1: usize,
+    p2: usize,
+    cross: bool,
+    stream: u64,
+}
+
+/// Produce offspring via tournament selection, capacity-safe crossover, and mutation.
 fn breed_generation(
     population: &[Blueprint],
     pods: &[Pod],
@@ -262,28 +270,52 @@ fn breed_generation(
     _weights: &FitnessWeights,
     rng: &mut StdRng,
 ) -> Vec<Blueprint> {
-    let mut offspring = Vec::with_capacity(config.population_size);
+    let knobs = (
+        per_gene_rate(config.mutations_per_child, pods.len()),
+        config.free_admission,
+    );
+    let plans: Vec<ChildPlan> = (0..config.population_size)
+        .map(|_| ChildPlan {
+            p1: tournament_index(population, config.tournament_size, rng),
+            p2: tournament_index(population, config.tournament_size, rng),
+            cross: rng.random::<f64>() < config.crossover_rate,
+            stream: rng.random(),
+        })
+        .collect();
+    plans
+        .into_par_iter()
+        .map(|plan| breed_one(&plan, population, pods, nodes, groups, knobs))
+        .collect()
+}
 
-    while offspring.len() < config.population_size {
-        let p1 = tournament_select(population, config.tournament_size, rng);
-        let p2 = tournament_select(population, config.tournament_size, rng);
-
-        let child = if rng.random::<f64>() < config.crossover_rate {
-            let c = uniform_crossover(p1, p2, rng);
-            repair_gangs_on(c, p1, p2, groups, pods, nodes)
-        } else {
-            if p1.fitness < p2.fitness {
-                p1.clone()
-            } else {
-                p2.clone()
-            }
-        };
-
-        offspring.push(child);
-    }
-
-    let rate = per_gene_rate(config.mutations_per_child, pods.len());
-    mutate_in_parallel(offspring, pods, nodes, config, rate, rng)
+fn breed_one(
+    plan: &ChildPlan,
+    population: &[Blueprint],
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    knobs: (f64, bool),
+) -> Blueprint {
+    let (rate, free_admission) = knobs;
+    let (p1, p2) = (&population[plan.p1], &population[plan.p2]);
+    let mut child_rng = StdRng::seed_from_u64(plan.stream);
+    let mut child = if plan.cross {
+        let bred = crossover_within_capacity(free_admission, p1, p2, pods, nodes, &mut child_rng);
+        repair_gangs_on(bred, p1, p2, groups, pods, nodes)
+    } else if p1.fitness < p2.fitness {
+        p1.clone()
+    } else {
+        p2.clone()
+    };
+    mutate_within_capacity(
+        free_admission,
+        &mut child,
+        pods,
+        nodes,
+        rate,
+        &mut child_rng,
+    );
+    child
 }
 
 /// Elitism: keep best from parents + offspring combined.
@@ -314,43 +346,18 @@ fn find_best(population: &[Blueprint]) -> &Blueprint {
         .expect("population must not be empty")
 }
 
-/// Pick k random individuals, return the one with best (lowest) fitness.
-///
-/// From ga_estimation.md §4: tournament selection with k_tour=3.
-fn tournament_select<'a>(population: &'a [Blueprint], k: usize, rng: &mut StdRng) -> &'a Blueprint {
+/// Pick k random individuals, return the index of the one with best (lowest) fitness.
+fn tournament_index(population: &[Blueprint], k: usize, rng: &mut StdRng) -> usize {
     let k = k.min(population.len());
-    let candidates: Vec<&Blueprint> = (0..k)
-        .map(|_| {
-            let idx = rng.random_range(0..population.len());
-            &population[idx]
-        })
-        .collect();
-    candidates
-        .into_iter()
-        .min_by(|a, b| {
-            a.fitness
-                .partial_cmp(&b.fitness)
+    (0..k)
+        .map(|_| rng.random_range(0..population.len()))
+        .min_by(|&a, &b| {
+            population[a]
+                .fitness
+                .partial_cmp(&population[b].fitness)
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
-        .unwrap()
-}
-
-/// Gene-level uniform crossover: each gene from p1 or p2 with 50% chance.
-///
-/// From PAPER.md §4.3 point 3: "Uniform Crossover".
-fn uniform_crossover(p1: &Blueprint, p2: &Blueprint, rng: &mut StdRng) -> Blueprint {
-    let assignment: Vec<usize> = p1
-        .assignment
-        .iter()
-        .zip(p2.assignment.iter())
-        .map(|(&a, &b)| if rng.random::<f64>() < 0.5 { a } else { b })
-        .collect();
-    Blueprint {
-        assignment,
-        fitness: 0.0,
-        node_load: Vec::new(),
-        scorecard: Default::default(),
-    }
+        .expect("population must not be empty")
 }
 
 /// Fix gang assignments broken by crossover.
@@ -452,7 +459,13 @@ mod tests {
     }
 
     #[test]
-    fn uniform_crossover_produces_valid_length() {
+    fn capacity_safe_crossover_produces_valid_length() {
+        let pods = vec![pod("a", 1.0, 2.0), pod("b", 1.0, 2.0), pod("c", 1.0, 2.0)];
+        let nodes = vec![
+            node("n0", 4.0, 16.0),
+            node("n1", 4.0, 16.0),
+            node("n2", 4.0, 16.0),
+        ];
         let p1 = Blueprint {
             assignment: vec![0, 1, 2],
             fitness: 1.0,
@@ -466,7 +479,7 @@ mod tests {
             scorecard: Default::default(),
         };
         let mut rng = StdRng::seed_from_u64(42);
-        let child = uniform_crossover(&p1, &p2, &mut rng);
+        let child = crossover_within_capacity(false, &p1, &p2, &pods, &nodes, &mut rng);
         assert_eq!(child.assignment.len(), 3);
     }
 

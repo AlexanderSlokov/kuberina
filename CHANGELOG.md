@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A Go sequence tool reproduces the Alibaba simulator's tuned Pod sets without running
+  simulator scheduling cells** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-11). `alibaba-tune-sequence` (`forge/cmd/alibaba-tune-sequence`) matches all 43,335
+  logged arrivals of seeds 42 to 45 Pod-for-Pod in 0.05 seconds per seed, and
+  `bench/alibaba/adapter.py` accepts `--seed` directly.
+
+### Changed
+- **Free admission plans snapshots without reading `arrival`, packs GPU Pods before
+  CPU-only Pods, and keeps crossover within capacity**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-12, X-13). On
+  `gpuDevices` clusters, Phase 1 now consolidates feasible snapshots onto high-capacity
+  nodes (`device_bfd`) and packs overload snapshots GPU-first without reading `arrival`,
+  so manifests from `kuberina-forge in` plan identically to benchmark workloads. The
+  trade move can now evict zero-GPU Pods that block CPU on GPU nodes, unplaced weights
+  value `0.001` GPU above Pod count (`32,000 × per_pod`), and `crossover_within_capacity`
+  eliminates capacity breaches across 300 trials on a nearly full cluster. MSC Irina FFD
+  seed fitness is unchanged to the digit.
+
 - **Under arrival order, the genetic algorithm does not beat the in-order walk on the
   Alibaba trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-7). On
   the seed-42 instance at `a0028f0`, a solve from scratch with the GA places a prefix of

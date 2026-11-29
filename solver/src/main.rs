@@ -18,6 +18,7 @@ use kuberina_solver::admission::{
 use kuberina_solver::admission_ir::arrival_order;
 use kuberina_solver::blueprint_yaml::{BlueprintVerdict, render_blueprint_yaml};
 use kuberina_solver::csp::{compute_overflow_by_dimension, compute_selector_violations};
+use kuberina_solver::device_bfd::consolidating_device_seed;
 use kuberina_solver::fitness::compute_fitness;
 use kuberina_solver::gpu_ir::check_device_inputs;
 use kuberina_solver::model::{
@@ -312,47 +313,32 @@ struct Phase1Switches {
     no_repair: bool,
 }
 
-/// The arrival order the walk follows, if the run walks.
+/// The arrival order the walk follows, if the run walks (`--admission in-order`).
 ///
-/// In-order admission always walks, and a Pod without `arrival` is an error. Free
-/// admission walks when every Pod has `arrival`, and starts from FFD otherwise (X-10):
-/// on the Alibaba seed-42 instance, the walk is the better start
-/// (`2026-11-06-free-ga-moves.md`, plan #24, §8 decision 14).
-///
-/// ```ignore
-/// let order = walk_order(Some(Admission::Free), &pods); // None if a Pod has no arrival
-/// ```
+/// Free admission never reads `arrival` (plan #24, decision 18, backlog X-12), so
+/// manifests from `kuberina-forge in` plan identically to trace workloads.
 fn walk_order(admission: Option<Admission>, pods: &[Pod]) -> Option<Vec<usize>> {
-    let walks = match admission {
-        Some(Admission::InOrder) => true,
-        Some(Admission::Free) => !pods.is_empty() && pods.iter().all(|p| p.arrival.is_some()),
-        None => false,
-    };
-    walks.then(|| {
-        arrival_order(pods).unwrap_or_else(|e| {
-            eprintln!("Error in arrival order: {e}");
-            std::process::exit(1);
-        })
-    })
+    if admission != Some(Admission::InOrder) {
+        return None;
+    }
+    Some(arrival_order(pods).unwrap_or_else(|e| {
+        eprintln!("Error in arrival order: {e}");
+        std::process::exit(1);
+    }))
 }
 
 /// Exit when `--no-repair` is set on a run that does not walk.
 fn check_no_repair(no_repair: bool, walks: bool) {
     if no_repair && !walks {
         eprintln!(
-            "Error: --no-repair changes the in-order walk, which runs under --admission \
-             in-order, or under --admission free when every Pod has `arrival`"
+            "Error: --no-repair changes the in-order walk, which requires --admission in-order"
         );
         std::process::exit(1);
     }
 }
 
-/// The Phase 1 placement: the in-order walk when there is an order, FFD that leaves Pods
-/// unplaced for free admission without one, and FFD otherwise.
-///
-/// ```ignore
-/// let seed = seed_blueprint(Some(Admission::Free), None, false, &pods, &nodes);
-/// ```
+/// The Phase 1 placement: the in-order walk for `in-order`, snapshot BFD/FFD for `free`,
+/// consolidating device BFD on `gpuDevices` clusters, and `ffd_warmstart` otherwise.
 fn seed_blueprint(
     admission: Option<Admission>,
     order: Option<&[usize]>,
@@ -362,8 +348,11 @@ fn seed_blueprint(
 ) -> Blueprint {
     let ffd_weights = FfdWeights::default();
     match (admission, order) {
-        (Some(_), Some(order)) => walk_seed(order, no_repair, pods, nodes),
-        (Some(Admission::Free), None) => ffd_with_admission(pods, nodes, &ffd_weights),
+        (Some(Admission::InOrder), Some(order)) => walk_seed(order, no_repair, pods, nodes),
+        (Some(Admission::Free), _) => ffd_with_admission(pods, nodes, &ffd_weights),
+        _ if nodes.iter().any(|n| n.gpu_devices.is_some()) => {
+            consolidating_device_seed(pods, nodes)
+        }
         _ => ffd_warmstart(pods, nodes, &ffd_weights),
     }
 }

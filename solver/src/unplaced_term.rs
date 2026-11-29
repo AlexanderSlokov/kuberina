@@ -27,13 +27,17 @@ pub struct UnplacedWeights {
     pub ceiling: f64,
 }
 
-/// Weights from the instance: `per_pod = 2 × (w_node + w_frag × C_max)`, `per_gpu = per_pod / g_min`.
+/// Scale factor ensuring 1 milli-GPU (`0.001` GPU) outweighs up to 31 Pod counts (X-13).
+const GPU_DOMINANCE_PER_UNIT: f64 = 32_000.0;
+
+/// Weights from the instance: `per_pod = 2 × (w_node + w_frag × C_max)`, and
+/// `per_gpu = 32,000 × per_pod` whenever any Pod requests GPU (backlog X-13).
 ///
-/// `C_max` is the largest node's capacity summed over its constrained dimensions, plus
-/// its GPU device count, which bounds the milli-GPU it can strand (`gpu_stranding`).
-/// It bounds what freeing one node can save in the node-count and fragmentation terms.
-/// `g_min` is the smallest positive GPU request. The factor 2 keeps the inequality
-/// strict.
+/// `C_max` bounds what freeing one node saves in node-count and fragmentation terms, so
+/// placing even a zero-GPU Pod beats leaving a node empty. Multiplying `per_pod` by
+/// `32,000` makes `0.001` GPU (one milli-GPU, the finest unit in IR v1 §3.4) worth `32`
+/// Pod counts, so trading GPU allocation down for higher Pod count never improves
+/// fitness (plan #24, decision 19).
 ///
 /// ```ignore
 /// let w = derive_unplaced_weights(&pods, &nodes, &FitnessWeights::default());
@@ -45,13 +49,9 @@ pub fn derive_unplaced_weights(
 ) -> UnplacedWeights {
     let largest_node = nodes.iter().map(constrained_capacity).fold(0.0, f64::max);
     let per_pod = 2.0 * (base.node_count + base.fragmentation * largest_node);
-    let smallest_gpu = pods
-        .iter()
-        .map(|p| p.requests.gpu)
-        .filter(|&gpu| gpu > 0.0)
-        .fold(f64::INFINITY, f64::min);
-    let per_gpu = if smallest_gpu.is_finite() {
-        per_pod / smallest_gpu
+    let has_gpu = pods.iter().any(|p| p.requests.gpu > 0.0);
+    let per_gpu = if has_gpu {
+        per_pod * GPU_DOMINANCE_PER_UNIT
     } else {
         0.0
     };
@@ -193,7 +193,7 @@ mod tests {
         // C_max = 64 cores + 256 GiB + 8 GPUs + 8 devices' stranded room; unconstrained
         // dimensions are skipped.
         let per_pod = 2.0 * (base.node_count + base.fragmentation * (64.0 + 256.0 + 8.0 + 8.0));
-        let per_gpu = per_pod / 0.05;
+        let per_gpu = per_pod * GPU_DOMINANCE_PER_UNIT;
         let ceiling = (per_pod + per_gpu * 0.5) + (per_pod + per_gpu * 0.05);
         assert_eq!(
             w,
@@ -202,6 +202,29 @@ mod tests {
                 per_gpu,
                 ceiling,
             }
+        );
+    }
+
+    #[test]
+    fn more_placed_gpu_always_beats_more_smaller_pods() {
+        // One 1.0-GPU Pod (1000m) must beat ten 99-milli Pods (990m total): X-13.
+        let mut pods = vec![shared_gpu_pod("full", 1000)];
+        for i in 0..10 {
+            pods.push(shared_gpu_pod(&format!("tiny-{i}"), 99));
+        }
+        let nodes = [eight_gpu_node("n")];
+        let base = FitnessWeights::default();
+        let weights = FitnessWeights {
+            unplaced: derive_unplaced_weights(&pods, &nodes, &base),
+            ..base
+        };
+        let mut one_full = vec![UNPLACED; pods.len()];
+        one_full[0] = 0;
+        let mut ten_tiny = vec![0; pods.len()];
+        ten_tiny[0] = UNPLACED;
+        assert!(
+            fitness_of(one_full, &pods, &nodes, &weights)
+                < fitness_of(ten_tiny, &pods, &nodes, &weights)
         );
     }
 

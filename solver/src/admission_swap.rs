@@ -28,18 +28,20 @@ pub fn trade_at_random(
     *assignment = packing.into_assignment();
 }
 
-/// `trade_at_random` on a packing the caller already holds (the GA's mutation, X-8).
+/// `trade_at_random` on a packing the caller already holds (backlog X-8, X-12).
+///
+/// WHY any placed Pod (not only `requests.gpu > 0.0`): on GPU clusters with CPU-only
+/// Pods, a zero-GPU Pod can exhaust a node's CPU and block unplaced GPU Pods from using
+/// the node's remaining GPU devices (plan #24, decision 19).
 ///
 /// ```ignore
 /// trade_random_gpu_pod(&mut packing, &mut rng);
 /// ```
 pub fn trade_random_gpu_pod(packing: &mut Packing, rng: &mut StdRng) {
-    let pods = packing.pods();
-    let gpu_pods: Vec<usize> = placements(packing.assignment())
+    let placed_pods: Vec<usize> = placements(packing.assignment())
         .map(|(pod_idx, _)| pod_idx)
-        .filter(|&pod_idx| pods[pod_idx].requests.gpu > 0.0)
         .collect();
-    if let Some(&declined) = gpu_pods.choose(rng) {
+    if let Some(&declined) = placed_pods.choose(rng) {
         trade_one_for_several(packing, declined);
     }
 }
@@ -68,7 +70,7 @@ pub fn trade_one_for_several(packing: &mut Packing, declined: usize) -> Vec<usiz
     placed
 }
 
-/// Unplaced Pods other than `declined`, largest aggregate GPU first, then by index.
+/// Unplaced Pods other than `declined`, largest GPU first, then lowest CPU, then index.
 fn refill_order(pods: &[Pod], assignment: &[usize], declined: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..pods.len())
         .filter(|&p| p != declined && assignment[p] == UNPLACED)
@@ -78,7 +80,8 @@ fn refill_order(pods: &[Pod], assignment: &[usize], declined: usize) -> Vec<usiz
             .requests
             .gpu
             .total_cmp(&pods[a].requests.gpu)
-            .then(a.cmp(&b))
+            .then_with(|| pods[a].requests.cpu.total_cmp(&pods[b].requests.cpu))
+            .then_with(|| a.cmp(&b))
     });
     order
 }
@@ -137,5 +140,19 @@ mod tests {
         let mut packing = Packing::from_assignment(&pods, &nodes, &[UNPLACED]);
         assert!(trade_one_for_several(&mut packing, 0).is_empty());
         assert_eq!(packing.node_of(0), UNPLACED);
+    }
+
+    #[test]
+    fn trading_a_cpu_only_pod_frees_cpu_for_unplaced_gpu_pods() {
+        use rand::SeedableRng;
+        let hog = cpu_pod("hog", 64.0);
+        let mut gpu = whole_gpu_pod("train", 8);
+        gpu.requests.cpu = 16.0;
+        let pods = vec![hog, gpu];
+        let nodes = [eight_gpu_node("n")];
+        let mut packing = Packing::from_assignment(&pods, &nodes, &[0, UNPLACED]);
+        let mut rng = StdRng::seed_from_u64(42);
+        trade_random_gpu_pod(&mut packing, &mut rng);
+        assert_eq!(packing.assignment(), &[UNPLACED, 0]);
     }
 }
