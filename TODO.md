@@ -6,14 +6,14 @@ This page tells the Founder and the next agent what to do next on the branch
 
 > [!IMPORTANT]
 > On 2026-11-29, the Founder set two experiments for #24:
-> 1. **Experiment 1 (Node Consolidation):** At 60%, 70%, 80%, and 90% GPU demand,
->    Kuberina plans the full snapshot with zero unplaced Pods (`unplaced = 0`, matching
->    `kuberina-forge out`). Compare active nodes and stranded GPU against FGD, Best-Fit,
->    and Random on seeds 42 to 45.
-> 2. **Experiment 2 (130% Overload Ceiling):** Isolate seed 42 as the calibration seed.
->    Report independent results on seeds 43 to 51 across three columns: FGD online,
->    Kuberina Phase 1 offline BFD, and Kuberina Phase 1 + Phase 2 GA without reading
->    `arrival`.
+> 1. **Experiment 1 (Node Consolidation — DONE, X-14):** At 60%, 70%, 80%, and 90% GPU
+>    demand on seeds 42 to 45, Kuberina placed 100% of Pods (`unplaced = 0`) with zero
+>    inspector violations and freed 114.5 to 270.3 active GPU servers on average against
+>    online FGD (`docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`).
+> 2. **Experiment 2 (130% Overload Ceiling — NEXT, X-15):** Isolate seed 42 as the
+>    calibration seed. Run and report independent results on seeds 43 to 51 across three
+>    columns: FGD online, Kuberina Phase 1 offline BFD, and Kuberina Phase 1 + Phase 2 GA
+>    without reading `arrival`.
 
 To use this page, find your section. Start at its first item. When an item is complete,
 remove it. When `BACKLOG.md` contains an item, remove it from this page. Updated
@@ -53,23 +53,38 @@ these decisions.
     - `research/testdata/irina_*.yaml` from `make research-generate-testdata`.
     - Six small `*.out` files in `docs/plans/benchmarks/alibaba-gpu-v2023/x1-seed42/`.
 
-## For the current agent
+## For the current agent (tonight's session)
 
-Complete backlog items X-11 to X-15 in `BACKLOG.md`:
+Complete backlog item **X-15** in `BACKLOG.md`:
 
-1. **X-11:** Build and verify the Go snapshot generator against all 43,335 arrivals of
-   seeds 42 to 45. Generate the IR snapshots for seeds 42 to 51 without running more
-   simulator scheduling cells.
-1. **X-12:** Remove the `arrival` shortcut from `--admission free`, pack GPU Pods before
-   CPU-only Pods with consolidating device-aware BFD, and let the trade move evict
-   CPU-only Pods on GPU nodes.
-1. **X-13:** Align unplaced weights with GPU capacity on GPU-device clusters and keep
-   crossover within capacity.
-1. **X-14:** Run Experiment 1 (60%, 70%, 80%, and 90% consolidation on seeds 42 to 45),
-   validate every blueprint with the inspector, and write the session record.
-1. **X-15:** Run Experiment 2 (130% overload on independent seeds 43 to 51, seed 42
-   isolated as calibration), validate every blueprint with the inspector, and write the
-   session record.
+1. **Verify the generated IR snapshots (`bench/alibaba/out/seed42..seed51`):**
+   - Check `sha256sum -c docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/instances.sha256`.
+   - If `bench/alibaba/out/` is absent on a fresh checkout, regenerate seeds 42 to 51 with
+     `python -m alibaba.adapter --nodes alibaba/data/openb_node_list_gpu_node.csv --pods alibaba/data/openb_pod_list_default.csv --seed <N> --out alibaba/out/seed<N>`.
+1. **Run Experiment 2 (X-15 — 130% overload ceiling):**
+   - Build the release solver if needed (`cd solver && cargo build --release`).
+   - Run the harness from `bench/`:
+     ```shell
+     ../fgd-sim/.venv/bin/python -m alibaba.overload_eval \
+       --ir-root alibaba/out \
+       --discrete-csv ../fgd-sim/experiments/analysis/expected_results/analysis_allo_discrete.csv \
+       --solver ../solver/target/release/kuberina-solver \
+       --inspector ../inspector/inspector.py \
+       --out ../docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload \
+       --calibration-seed 42 \
+       --test-seeds 43,44,45,46,47,48,49,50,51
+     ```
+   - Also check on seed 42 that stripping `arrival` (`strip_arrival_fields`) gives a
+     byte-identical blueprint for both `--admission free --no-ga` and `--admission free`.
+1. **Write the session record and close Stage 6:**
+   - Write `docs/references/sessions/2026-11-29-alibaba-overload-ceiling.md` in
+     ASD-STE100 Simplified Technical English with calibration seed 42 isolated, per-seed
+     and mean ± standard deviation over independent seeds 43 to 51 across all three
+     columns (`FGD online`, `Kuberina Phase 1 BFD`, `Kuberina Phase 1 + GA`), inspector
+     verification, and wall-clock cost.
+   - Remove `X-15` from `BACKLOG.md`, add the result to `CHANGELOG.md`, and mark Stage 6
+     `Done` in `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md` so Stage 7 (`PAPER.md`)
+     can proceed.
 
 ## Later, outside #24
 
@@ -114,3 +129,6 @@ MSC Irina is the regression check for each solver change. Run the solver without
 | X-8, X-9 | GA mutation stays in capacity. `--no-repair` gives 7,653 and 92.30% on seed 42. | `7da3068` | `2026-11-08-ga-moves-within-capacity.md` |
 | X-10 | Historical run of free admission from the walk on seed 42 (superseded on 2026-11-29) | `a342ec4` | `2026-11-27-free-admission-from-walk.md` |
 | X-7 | In arrival sequence, the GA boundary is between 7,537 and 7,666 Pods. The Founder kept the GA (ADR-0003). | `a0028f0` | `2026-11-28-e1-cross-check-ga.md` |
+| X-11 | `alibaba-tune-sequence` matches all 43,335 arrivals of seeds 42 to 45 in 0.05 s/seed; seeds 42 to 51 generated | `367d566` | `forge/cmd/alibaba-tune-sequence` |
+| X-12, X-13 | `--admission free` drops `arrival`, packs GPU Pods first (`97.30%` Phase 1 on seed 42 in 0.49 s), and keeps crossover within capacity | `006b1ab` | `solver/src/device_bfd.rs`, `solver/src/ga_crossover.rs` |
+| X-14 | Experiment 1 consolidation (60% to 90% load, seeds 42 to 45): 100% Pods placed, 0 violations, 114.5 to 270.3 GPU servers freed vs FGD | `f4a8a88` | `2026-11-29-alibaba-node-consolidation.md` |

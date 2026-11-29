@@ -149,7 +149,6 @@ Do these items last, by the rule at the top of this file.
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| X-14 | Run Experiment 1: pre-deployment node consolidation at 60%, 70%, 80%, and 90% GPU demand on seeds 42 to 45 against FGD, Best-Fit, and Random. | `bench/alibaba/`, `docs/plans/benchmarks/alibaba-gpu-v2023/`, `docs/references/sessions/` | — | Kuberina places 100% of Pods (`unplaced = 0`) at every load level, the inspector reports zero violations, and a session record gives active nodes and stranded GPU next to FGD, Best-Fit, and Random. |
 | X-15 | Run Experiment 2: 130% overload stress test on independent seeds 43 to 51 (seed 42 isolated as the calibration seed), reporting FGD online, Kuberina Phase 1 BFD, and Kuberina Phase 1 + GA. | `bench/alibaba/`, `docs/plans/benchmarks/alibaba-gpu-v2023/`, `docs/references/sessions/` | — | A session record gives per-seed and mean ± standard deviation over seeds 43 to 51 for all three columns, with inspector validation and wall-clock cost. |
 
 ---

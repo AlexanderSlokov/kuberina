@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Pre-deployment node consolidation frees 114.5 to 270.3 GPU servers against online FGD
+  on the Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-14). Across seeds 42 to 45 at 60%, 70%, 80%, and 90% GPU demand (`16` snapshots with
+  `arrival` omitted), Kuberina Phase 1 places 100% of Pods (`unplaced = 0`) with zero
+  inspector violations in 30.65 to 59.90 seconds per snapshot, using 548.0, 665.8, 758.3,
+  and 1,041.3 active nodes on average against 776.5, 902.8, 1,028.5, and 1,155.8 for FGD.
+  Packing onto fewer servers raises partial-device stranded GPU by 6.5 to 77.3 GPUs at 60%
+  to 80% load and lowers it by 26.0 GPUs at 90% load. The record is
+  `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`.
 - **A Go sequence tool reproduces the Alibaba simulator's tuned Pod sets without running
   simulator scheduling cells** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
   X-11). `alibaba-tune-sequence` (`forge/cmd/alibaba-tune-sequence`) matches all 43,335
