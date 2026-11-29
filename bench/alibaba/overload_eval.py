@@ -111,7 +111,7 @@ def parse_overload_metrics(
         "pods_unplaced": len(unp),  # type: ignore[arg-type]
         "active_nodes": int(meta.get("activeNodes", 0)),  # type: ignore[union-attr]
         "seed_fitness": _find_float(r"seed fitness = ([\d.]+)", stderr_txt),
-        "final_fitness": _find_float(r"Final Fitness Score:\s*([\d.]+)", console_txt),
+        "final_fitness": _find_float(r"(?:Final )?Fitness(?:\s+Score)?:\s*([\d.]+)", console_txt),
         "ga_summary": _find_ga_line(stderr_txt),
     }
 

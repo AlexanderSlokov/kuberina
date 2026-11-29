@@ -45,12 +45,12 @@ def test_strip_arrival_fields_removes_only_arrival():
 
 def test_parse_and_aggregate_overload_metrics():
     m = parse_overload_metrics(
-        "GPU Allocation: 6044.07 of 6212 GPUs (97.30%)\nFinal Fitness Score: 99.5",
+        "  Fitness: 99.5\nGPU Allocation: 6044.07 of 6212 GPUs (97.30%)",
         "Phase 1 (FFD): seed fitness = 100.0\nPhase 2 (GA): converged at generation 200",
         "GPU Allocation: 6044.07 of 6212 GPUs (97.30%)",
         {"metadata": {"activeNodes": 1210}, "solution": {"a": "n1"}, "unplaced": ["b"]},
     )
-    assert (m["gpu_pct"], m["active_nodes"], m["pods_placed"]) == (97.30, 1210, 1)
+    assert (m["gpu_pct"], m["final_fitness"], m["pods_placed"]) == (97.30, 99.5, 1)
     agg = aggregate_test_seeds(
         [
             {

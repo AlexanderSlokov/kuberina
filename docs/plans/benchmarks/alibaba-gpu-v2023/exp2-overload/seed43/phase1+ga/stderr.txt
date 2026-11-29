@@ -1,0 +1,408 @@
+Loaded 1213 nodes, 0 daemonsets, 10793 pods, 0 groups
+Timing: load 0.13 s
+Unplaced-Pod weights: 2328.0000 per Pod, 74496000.0000 per GPU
+Phase 1 (FFD): seed fitness = 150551614281.0073
+Timing: Phase 1 0.35 s
+Datacenter-scale detected (10793 pods) — cranking GA to maximum
+[2KGen    0/1000 | best=150257341217.4322 | stale=0   | ░░░░░░░░░░░░░░░░░░░░ 0%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196111.30 | Aff: 0 | Var: 0.0636
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   10/1000 | best=149601001497.7474 | stale=1   | ░░░░░░░░░░░░░░░░░░░░ 1%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196415.62 | Aff: 0 | Var: 0.0631
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   20/1000 | best=149000528490.2202 | stale=0   | ░░░░░░░░░░░░░░░░░░░░ 2%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196088.09 | Aff: 0 | Var: 0.0629
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   30/1000 | best=148333009279.0936 | stale=0   | ░░░░░░░░░░░░░░░░░░░░ 3%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195956.97 | Aff: 0 | Var: 0.0629
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   40/1000 | best=147759366885.3485 | stale=1   | ░░░░░░░░░░░░░░░░░░░░ 4%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196043.22 | Aff: 0 | Var: 0.0625
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   50/1000 | best=147310127798.9381 | stale=0   | █░░░░░░░░░░░░░░░░░░░ 5%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195772.81 | Aff: 0 | Var: 0.0619
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   60/1000 | best=146858663583.2162 | stale=0   | █░░░░░░░░░░░░░░░░░░░ 6%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195941.09 | Aff: 0 | Var: 0.0614
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   70/1000 | best=146640381073.1690 | stale=0   | █░░░░░░░░░░░░░░░░░░░ 7%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196023.05 | Aff: 0 | Var: 0.0613
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   80/1000 | best=146149424510.1298 | stale=0   | █░░░░░░░░░░░░░░░░░░░ 8%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196036.01 | Aff: 0 | Var: 0.0606
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen   90/1000 | best=145713597391.2300 | stale=0   | █░░░░░░░░░░░░░░░░░░░ 9%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196125.11 | Aff: 0 | Var: 0.0603
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  100/1000 | best=145359725140.0724 | stale=0   | ██░░░░░░░░░░░░░░░░░░ 10%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196169.95 | Aff: 0 | Var: 0.0604
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  110/1000 | best=145012543492.5648 | stale=0   | ██░░░░░░░░░░░░░░░░░░ 11%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196146.44 | Aff: 0 | Var: 0.0603
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  120/1000 | best=144832265724.8605 | stale=1   | ██░░░░░░░░░░░░░░░░░░ 12%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196370.74 | Aff: 0 | Var: 0.0589
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  130/1000 | best=144646756886.6609 | stale=0   | ██░░░░░░░░░░░░░░░░░░ 13%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196540.54 | Aff: 0 | Var: 0.0591
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  140/1000 | best=144479883644.4028 | stale=0   | ██░░░░░░░░░░░░░░░░░░ 14%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196666.29 | Aff: 0 | Var: 0.0585
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  150/1000 | best=144291399496.5788 | stale=0   | ███░░░░░░░░░░░░░░░░░ 15%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196710.46 | Aff: 0 | Var: 0.0586
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  160/1000 | best=144162509682.3078 | stale=2   | ███░░░░░░░░░░░░░░░░░ 16%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196616.19 | Aff: 0 | Var: 0.0584
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  170/1000 | best=143952419305.5408 | stale=0   | ███░░░░░░░░░░░░░░░░░ 17%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196599.42 | Aff: 0 | Var: 0.0585
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  180/1000 | best=143819807001.3967 | stale=3   | ███░░░░░░░░░░░░░░░░░ 18%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196487.28 | Aff: 0 | Var: 0.0579
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  190/1000 | best=143718490200.4575 | stale=2   | ███░░░░░░░░░░░░░░░░░ 19%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196574.34 | Aff: 0 | Var: 0.0577
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  200/1000 | best=143608233799.8653 | stale=2   | ████░░░░░░░░░░░░░░░░ 20%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196581.75 | Aff: 0 | Var: 0.0576
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  210/1000 | best=143495728432.2038 | stale=1   | ████░░░░░░░░░░░░░░░░ 21%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 196470.09 | Aff: 0 | Var: 0.0575
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  220/1000 | best=143453248716.7224 | stale=1   | ████░░░░░░░░░░░░░░░░ 22%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195770.61 | Aff: 0 | Var: 0.0565
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  230/1000 | best=143397376792.8062 | stale=3   | ████░░░░░░░░░░░░░░░░ 23%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195846.69 | Aff: 0 | Var: 0.0564
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  240/1000 | best=143345976699.8420 | stale=2   | ████░░░░░░░░░░░░░░░░ 24%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195665.73 | Aff: 0 | Var: 0.0562
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  250/1000 | best=143297532882.2603 | stale=4   | █████░░░░░░░░░░░░░░░ 25%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195200.15 | Aff: 0 | Var: 0.0551
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  260/1000 | best=143258792441.9601 | stale=0   | █████░░░░░░░░░░░░░░░ 26%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 195007.85 | Aff: 0 | Var: 0.0552
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  270/1000 | best=143226758919.1623 | stale=0   | █████░░░░░░░░░░░░░░░ 27%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 194765.05 | Aff: 0 | Var: 0.0542
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  280/1000 | best=143185045797.7801 | stale=0   | █████░░░░░░░░░░░░░░░ 28%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 194747.67 | Aff: 0 | Var: 0.0542
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  290/1000 | best=143150027724.6853 | stale=5   | █████░░░░░░░░░░░░░░░ 29%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 194450.58 | Aff: 0 | Var: 0.0528
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  300/1000 | best=143111282551.9928 | stale=4   | ██████░░░░░░░░░░░░░░ 30%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 194181.89 | Aff: 0 | Var: 0.0527
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  310/1000 | best=143074781833.9679 | stale=5   | ██████░░░░░░░░░░░░░░ 31%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 194175.86 | Aff: 0 | Var: 0.0529
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  320/1000 | best=143046468454.3974 | stale=3   | ██████░░░░░░░░░░░░░░ 32%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 193932.29 | Aff: 0 | Var: 0.0526
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  330/1000 | best=143021142082.3187 | stale=5   | ██████░░░░░░░░░░░░░░ 33%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 193872.21 | Aff: 0 | Var: 0.0527
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  340/1000 | best=142979421761.6437 | stale=5   | ██████░░░░░░░░░░░░░░ 34%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 193639.54 | Aff: 0 | Var: 0.0522
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  350/1000 | best=142951125135.5177 | stale=1   | ███████░░░░░░░░░░░░░ 35%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 193853.41 | Aff: 0 | Var: 0.0516
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  360/1000 | best=142913120024.5482 | stale=4   | ███████░░░░░░░░░░░░░ 36%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 193342.45 | Aff: 0 | Var: 0.0514
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  370/1000 | best=142884801812.6303 | stale=2   | ███████░░░░░░░░░░░░░ 37%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 192922.53 | Aff: 0 | Var: 0.0517
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  380/1000 | best=142846811152.2046 | stale=3   | ███████░░░░░░░░░░░░░ 38%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 192894.10 | Aff: 0 | Var: 0.0511
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  390/1000 | best=142816262765.1745 | stale=5   | ███████░░░░░░░░░░░░░ 39%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 192523.07 | Aff: 0 | Var: 0.0506
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  400/1000 | best=142773052524.6204 | stale=2   | ████████░░░░░░░░░░░░ 40%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 192290.52 | Aff: 0 | Var: 0.0506
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  410/1000 | best=142751448683.3525 | stale=5   | ████████░░░░░░░░░░░░ 41%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 192289.25 | Aff: 0 | Var: 0.0504
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  420/1000 | best=142714938317.2175 | stale=3   | ████████░░░░░░░░░░░░ 42%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191947.12 | Aff: 0 | Var: 0.0506
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  430/1000 | best=142685884842.5791 | stale=0   | ████████░░░░░░░░░░░░ 43%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191912.48 | Aff: 0 | Var: 0.0500
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  440/1000 | best=142656079256.8151 | stale=0   | ████████░░░░░░░░░░░░ 44%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191710.72 | Aff: 0 | Var: 0.0497
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  450/1000 | best=142636714903.6682 | stale=6   | █████████░░░░░░░░░░░ 45%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191661.57 | Aff: 0 | Var: 0.0504
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  460/1000 | best=142609144128.1602 | stale=2   | █████████░░░░░░░░░░░ 46%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191390.06 | Aff: 0 | Var: 0.0496
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  470/1000 | best=142578598219.5832 | stale=5   | █████████░░░░░░░░░░░ 47%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191169.49 | Aff: 0 | Var: 0.0488
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  480/1000 | best=142557736955.3652 | stale=5   | █████████░░░░░░░░░░░ 48%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 191113.27 | Aff: 0 | Var: 0.0491
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  490/1000 | best=142533150752.9860 | stale=1   | █████████░░░░░░░░░░░ 49%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190918.89 | Aff: 0 | Var: 0.0485
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  500/1000 | best=142506329775.6586 | stale=5   | ██████████░░░░░░░░░░ 50%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190829.56 | Aff: 0 | Var: 0.0480
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  510/1000 | best=142489938225.0363 | stale=6   | ██████████░░░░░░░░░░ 51%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190726.94 | Aff: 0 | Var: 0.0480
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  520/1000 | best=142472808891.4439 | stale=5   | ██████████░░░░░░░░░░ 52%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190817.35 | Aff: 0 | Var: 0.0475
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  530/1000 | best=142466094760.4464 | stale=15  | ██████████░░░░░░░░░░ 53%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190638.35 | Aff: 0 | Var: 0.0478
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  540/1000 | best=142451200342.0204 | stale=7   | ██████████░░░░░░░░░░ 54%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190763.93 | Aff: 0 | Var: 0.0476
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  550/1000 | best=142442256102.3439 | stale=5   | ███████████░░░░░░░░░ 55%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190700.25 | Aff: 0 | Var: 0.0481
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  560/1000 | best=142430331939.5230 | stale=3   | ███████████░░░░░░░░░ 56%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190553.43 | Aff: 0 | Var: 0.0477
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  570/1000 | best=142405008174.5089 | stale=9   | ███████████░░░░░░░░░ 57%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190772.41 | Aff: 0 | Var: 0.0474
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  580/1000 | best=142387866813.4170 | stale=9   | ███████████░░░░░░░░░ 58%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190475.32 | Aff: 0 | Var: 0.0473
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  590/1000 | best=142375945019.9021 | stale=9   | ███████████░░░░░░░░░ 59%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190369.81 | Aff: 0 | Var: 0.0475
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  600/1000 | best=142363275939.7288 | stale=4   | ████████████░░░░░░░░ 60%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190265.63 | Aff: 0 | Var: 0.0473
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  610/1000 | best=142340929527.8062 | stale=3   | ████████████░░░░░░░░ 61%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190325.71 | Aff: 0 | Var: 0.0468
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  620/1000 | best=142330492937.7185 | stale=4   | ████████████░░░░░░░░ 62%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190159.62 | Aff: 0 | Var: 0.0468
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  630/1000 | best=142321551070.6707 | stale=14  | ████████████░░░░░░░░ 63%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190140.58 | Aff: 0 | Var: 0.0471
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  640/1000 | best=142311864233.6406 | stale=7   | ████████████░░░░░░░░ 64%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190111.55 | Aff: 0 | Var: 0.0464
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  650/1000 | best=142304417003.5415 | stale=17  | █████████████░░░░░░░ 65%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190153.45 | Aff: 0 | Var: 0.0460
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  660/1000 | best=142293982786.3298 | stale=4   | █████████████░░░░░░░ 66%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190032.24 | Aff: 0 | Var: 0.0464
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  670/1000 | best=142279823817.5298 | stale=1   | █████████████░░░░░░░ 67%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189959.44 | Aff: 0 | Var: 0.0462
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  680/1000 | best=142275354060.6017 | stale=11  | █████████████░░░░░░░ 68%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189962.51 | Aff: 0 | Var: 0.0463
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  690/1000 | best=142268654230.0926 | stale=21  | █████████████░░░░░░░ 69%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190116.00 | Aff: 0 | Var: 0.0464
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  700/1000 | best=142256730132.1734 | stale=6   | ██████████████░░░░░░ 70%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190034.08 | Aff: 0 | Var: 0.0466
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  710/1000 | best=142244068236.0276 | stale=3   | ██████████████░░░░░░ 71%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190129.93 | Aff: 0 | Var: 0.0463
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  720/1000 | best=142227674312.8733 | stale=1   | ██████████████░░░░░░ 72%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189982.78 | Aff: 0 | Var: 0.0460
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  730/1000 | best=142215010010.4515 | stale=11  | ██████████████░░░░░░ 73%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 190000.36 | Aff: 0 | Var: 0.0463
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  740/1000 | best=142203081104.4704 | stale=6   | ██████████████░░░░░░ 74%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189766.38 | Aff: 0 | Var: 0.0455
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  750/1000 | best=142201591161.9726 | stale=16  | ███████████████░░░░░ 75%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189743.88 | Aff: 0 | Var: 0.0455
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  760/1000 | best=142192649318.9376 | stale=26  | ███████████████░░░░░ 76%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189748.85 | Aff: 0 | Var: 0.0456
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  770/1000 | best=142182962515.0750 | stale=7   | ███████████████░░░░░ 77%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189752.98 | Aff: 0 | Var: 0.0454
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  780/1000 | best=142178492770.8014 | stale=17  | ███████████████░░░░░ 78%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189768.71 | Aff: 0 | Var: 0.0451
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  790/1000 | best=142177745441.5279 | stale=27  | ███████████████░░░░░ 79%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189727.44 | Aff: 0 | Var: 0.0448
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  800/1000 | best=142169550906.5608 | stale=8   | ████████████████░░░░ 80%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189752.47 | Aff: 0 | Var: 0.0453
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  810/1000 | best=142165823773.7105 | stale=18  | ████████████████░░░░ 81%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189747.62 | Aff: 0 | Var: 0.0446
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  820/1000 | best=142144217507.8024 | stale=6   | ████████████████░░░░ 82%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189649.71 | Aff: 0 | Var: 0.0444
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  830/1000 | best=142130058602.0904 | stale=8   | ████████████████░░░░ 83%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189640.00 | Aff: 0 | Var: 0.0451
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  840/1000 | best=142121114371.2086 | stale=5   | ████████████████░░░░ 84%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189585.12 | Aff: 0 | Var: 0.0446
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  850/1000 | best=142119622064.7670 | stale=15  | █████████████████░░░ 85%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189526.68 | Aff: 0 | Var: 0.0438
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  860/1000 | best=142106955335.2214 | stale=25  | █████████████████░░░ 86%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189445.13 | Aff: 0 | Var: 0.0441
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  870/1000 | best=142105465403.2796 | stale=9   | █████████████████░░░ 87%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189433.19 | Aff: 0 | Var: 0.0439
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  880/1000 | best=142096523464.8502 | stale=19  | █████████████████░░░ 88%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189342.76 | Aff: 0 | Var: 0.0435
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  890/1000 | best=142091308740.6570 | stale=1   | █████████████████░░░ 89%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189338.57 | Aff: 0 | Var: 0.0436
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  900/1000 | best=142090563773.1852 | stale=11  | ██████████████████░░ 90%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189331.10 | Aff: 0 | Var: 0.0428
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  910/1000 | best=142084601681.9357 | stale=21  | ██████████████████░░ 91%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189247.85 | Aff: 0 | Var: 0.0425
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  920/1000 | best=142084601658.5297 | stale=31  | ██████████████████░░ 92%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189224.45 | Aff: 0 | Var: 0.0420
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  930/1000 | best=142062995391.6184 | stale=9   | ██████████████████░░ 93%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 189125.54 | Aff: 0 | Var: 0.0416
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  940/1000 | best=142051071248.4231 | stale=6   | ██████████████████░░ 94%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188998.34 | Aff: 0 | Var: 0.0422
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  950/1000 | best=142051066568.4204 | stale=16  | ███████████████████░ 95%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188974.34 | Aff: 0 | Var: 0.0418
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  960/1000 | best=142036909876.2957 | stale=2   | ███████████████████░ 96%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188850.21 | Aff: 0 | Var: 0.0415
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  970/1000 | best=142024985762.3823 | stale=12  | ███████████████████░ 97%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188752.30 | Aff: 0 | Var: 0.0411
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  980/1000 | best=142013064022.4852 | stale=9   | ███████████████████░ 98%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188700.40 | Aff: 0 | Var: 0.0414
+[2K  [Nodes] Active: 1213 / 1213
+[4A[2KGen  990/1000 | best=142009339191.2772 | stale=19  | ███████████████████░ 99%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 188669.20 | Aff: 0 | Var: 0.0406
+[2K  [Nodes] Active: 1213 / 1213
+Phase 2 (GA): ran the full budget of 1000 generations without converging
+Timing: Phase 2 (GA) 1640.75 s

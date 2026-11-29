@@ -10,10 +10,10 @@ This page tells the Founder and the next agent what to do next on the branch
 >    demand on seeds 42 to 45, Kuberina placed 100% of Pods (`unplaced = 0`) with zero
 >    inspector violations and freed 114.5 to 270.3 active GPU servers on average against
 >    online FGD (`docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`).
-> 2. **Experiment 2 (130% Overload Ceiling — NEXT, X-15):** Isolate seed 42 as the
->    calibration seed. Run and report independent results on seeds 43 to 51 across three
->    columns: FGD online, Kuberina Phase 1 offline BFD, and Kuberina Phase 1 + Phase 2 GA
->    without reading `arrival`.
+> 2. **Experiment 2 (130% Overload Ceiling — IN PROGRESS, X-15):** Calibration seed 42
+>    (`97.30%` Phase 1, `99.24%` Phase 1 + GA) and independent test seeds 43 (`97.46%` /
+>    `99.31%`) and 44 (`97.25%` / `99.21%`) are complete with zero inspector violations.
+>    Seven independent test seeds (`45` to `51`, about 3.5 hours total) remain.
 
 To use this page, find your section. Start at its first item. When an item is complete,
 remove it. When `BACKLOG.md` contains an item, remove it from this page. Updated
@@ -53,17 +53,21 @@ these decisions.
     - `research/testdata/irina_*.yaml` from `make research-generate-testdata`.
     - Six small `*.out` files in `docs/plans/benchmarks/alibaba-gpu-v2023/x1-seed42/`.
 
-## For the current agent (tonight's session)
+## For the current agent (next session)
 
-Complete backlog item **X-15** in `BACKLOG.md`:
+Complete backlog item **X-15** in `BACKLOG.md` (seeds `42`, `43`, and `44` are already on
+disk in `docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/` and `overload_eval.py`
+reuses finished `metrics.json` files automatically; seeds `45` to `51` remain, about 29
+minutes per seed on 8 vCPU):
 
 1. **Verify the generated IR snapshots (`bench/alibaba/out/seed42..seed51`):**
    - Check `sha256sum -c docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/instances.sha256`.
    - If `bench/alibaba/out/` is absent on a fresh checkout, regenerate seeds 42 to 51 with
      `python -m alibaba.adapter --nodes alibaba/data/openb_node_list_gpu_node.csv --pods alibaba/data/openb_pod_list_default.csv --seed <N> --out alibaba/out/seed<N>`.
-1. **Run Experiment 2 (X-15 — 130% overload ceiling):**
+1. **Run the remaining seeds of Experiment 2 (`45` to `51`, X-15):**
    - Build the release solver if needed (`cd solver && cargo build --release`).
-   - Run the harness from `bench/`:
+   - Run the harness from `bench/` (it reuses `seed42`, `seed43`, and `seed44` and runs
+     `45` to `51`, or pass a subset in `--test-seeds` to run in batches):
      ```shell
      ../fgd-sim/.venv/bin/python -m alibaba.overload_eval \
        --ir-root alibaba/out \
@@ -74,8 +78,8 @@ Complete backlog item **X-15** in `BACKLOG.md`:
        --calibration-seed 42 \
        --test-seeds 43,44,45,46,47,48,49,50,51
      ```
-   - Also check on seed 42 that stripping `arrival` (`strip_arrival_fields`) gives a
-     byte-identical blueprint for both `--admission free --no-ga` and `--admission free`.
+   - Note: `arrival`-stripped byte identity on seed 42 Phase 1 (`463,362` bytes) was
+     verified on 2026-11-29.
 1. **Write the session record and close Stage 6:**
    - Write `docs/references/sessions/2026-11-29-alibaba-overload-ceiling.md` in
      ASD-STE100 Simplified Technical English with calibration seed 42 isolated, per-seed
