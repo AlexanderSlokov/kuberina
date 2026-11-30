@@ -83,43 +83,155 @@
         "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
         "wall_seconds": 1752.136
       }
+    },
+    {
+      "seed": 45,
+      "fgd_online_pct": 95.48,
+      "phase1": {
+        "gpu_placed": 6056.4,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 97.5,
+        "pods_placed": 7203,
+        "pods_unplaced": 3610,
+        "active_nodes": 1213,
+        "seed_fitness": 150921862862.9535,
+        "final_fitness": 150921862862.9535,
+        "ga_summary": "Phase 2 (GA): skipped (--no-ga)",
+        "wall_seconds": 0.504
+      },
+      "phase1_ga": {
+        "gpu_placed": 6168.75,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 99.3,
+        "pods_placed": 7448,
+        "pods_unplaced": 3365,
+        "active_nodes": 1213,
+        "seed_fitness": 150921862862.9535,
+        "final_fitness": 142551658996.7571,
+        "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
+        "wall_seconds": 1792.737
+      }
+    },
+    {
+      "seed": 46,
+      "fgd_online_pct": 95.49,
+      "phase1": {
+        "gpu_placed": 6054.62,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 97.47,
+        "pods_placed": 7205,
+        "pods_unplaced": 3609,
+        "active_nodes": 1213,
+        "seed_fitness": 150536718189.4512,
+        "final_fitness": 150536718189.4512,
+        "ga_summary": "Phase 2 (GA): skipped (--no-ga)",
+        "wall_seconds": 0.528
+      },
+      "phase1_ga": {
+        "gpu_placed": 6168.49,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 99.3,
+        "pods_placed": 7442,
+        "pods_unplaced": 3372,
+        "active_nodes": 1213,
+        "seed_fitness": 150536718189.4512,
+        "final_fitness": 142053299887.7856,
+        "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
+        "wall_seconds": 1733.941
+      }
+    },
+    {
+      "seed": 47,
+      "fgd_online_pct": 95.27,
+      "phase1": {
+        "gpu_placed": 6041.79,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 97.26,
+        "pods_placed": 7212,
+        "pods_unplaced": 3619,
+        "active_nodes": 1213,
+        "seed_fitness": 151464221404.4079,
+        "final_fitness": 151464221404.4079,
+        "ga_summary": "Phase 2 (GA): skipped (--no-ga)",
+        "wall_seconds": 0.479
+      },
+      "phase1_ga": {
+        "gpu_placed": 6162.87,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 99.21,
+        "pods_placed": 7472,
+        "pods_unplaced": 3359,
+        "active_nodes": 1213,
+        "seed_fitness": 151464221404.4079,
+        "final_fitness": 142443631892.6196,
+        "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
+        "wall_seconds": 1748.796
+      }
+    },
+    {
+      "seed": 48,
+      "fgd_online_pct": 95.37,
+      "phase1": {
+        "gpu_placed": 6051.04,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 97.41,
+        "pods_placed": 7191,
+        "pods_unplaced": 3614,
+        "active_nodes": 1213,
+        "seed_fitness": 150810874545.7906,
+        "final_fitness": 150810874545.7906,
+        "ga_summary": "Phase 2 (GA): skipped (--no-ga)",
+        "wall_seconds": 0.455
+      },
+      "phase1_ga": {
+        "gpu_placed": 6169.03,
+        "gpu_capacity": 6212.0,
+        "gpu_pct": 99.31,
+        "pods_placed": 7425,
+        "pods_unplaced": 3380,
+        "active_nodes": 1213,
+        "seed_fitness": 150810874545.7906,
+        "final_fitness": 142020540107.325,
+        "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
+        "wall_seconds": 1754.785
+      }
     }
   ],
   "test_aggregate": {
     "fgd_online_pct": {
-      "n": 2.0,
-      "mean": 95.38,
-      "stdev": 0.0849,
-      "min": 95.32,
-      "max": 95.44
+      "n": 6.0,
+      "mean": 95.395,
+      "stdev": 0.0896,
+      "min": 95.27,
+      "max": 95.49
     },
     "kuberina_phase1_pct": {
-      "n": 2.0,
-      "mean": 97.355,
-      "stdev": 0.1485,
+      "n": 6.0,
+      "mean": 97.3917,
+      "stdev": 0.1098,
       "min": 97.25,
-      "max": 97.46
+      "max": 97.5
     },
     "kuberina_phase1_ga_pct": {
-      "n": 2.0,
-      "mean": 99.26,
-      "stdev": 0.0707,
+      "n": 6.0,
+      "mean": 99.2733,
+      "stdev": 0.0493,
       "min": 99.21,
       "max": 99.31
     },
     "phase1_wall_seconds": {
-      "n": 2.0,
-      "mean": 0.49,
-      "stdev": 0.0396,
-      "min": 0.462,
-      "max": 0.518
+      "n": 6.0,
+      "mean": 0.491,
+      "stdev": 0.0302,
+      "min": 0.455,
+      "max": 0.528
     },
     "phase1_ga_wall_seconds": {
-      "n": 2.0,
-      "mean": 1696.725,
-      "stdev": 78.363,
+      "n": 6.0,
+      "mean": 1737.2848,
+      "stdev": 50.9035,
       "min": 1641.314,
-      "max": 1752.136
+      "max": 1792.737
     }
   }
 }

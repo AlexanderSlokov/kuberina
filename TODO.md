@@ -11,9 +11,10 @@ This page tells the Founder and the next agent what to do next on the branch
 >    inspector violations and freed 114.5 to 270.3 active GPU servers on average against
 >    online FGD (`docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`).
 > 2. **Experiment 2 (130% Overload Ceiling — IN PROGRESS, X-15):** Calibration seed 42
->    (`97.30%` Phase 1, `99.24%` Phase 1 + GA) and independent test seeds 43 (`97.46%` /
->    `99.31%`) and 44 (`97.25%` / `99.21%`) are complete with zero inspector violations.
->    Seven independent test seeds (`45` to `51`, about 3.5 hours total) remain.
+>    (`97.30%` Phase 1, `99.24%` Phase 1 + GA) and six independent test seeds (`43` to `48`,
+>    mean `97.39% ± 0.11%` Phase 1 and `99.27% ± 0.05%` Phase 1 + GA against `95.40% ± 0.09%`
+>    FGD online) are complete with zero inspector violations. Only three independent test
+>    seeds (`49`, `50`, `51`, about 1.5 hours total) remain.
 
 To use this page, find your section. Start at its first item. When an item is complete,
 remove it. When `BACKLOG.md` contains an item, remove it from this page. Updated
@@ -55,19 +56,19 @@ these decisions.
 
 ## For the current agent (next session)
 
-Complete backlog item **X-15** in `BACKLOG.md` (seeds `42`, `43`, and `44` are already on
-disk in `docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/` and `overload_eval.py`
-reuses finished `metrics.json` files automatically; seeds `45` to `51` remain, about 29
-minutes per seed on 8 vCPU):
+Complete backlog item **X-15** in `BACKLOG.md` (seeds `42` to `48` are already on disk in
+`docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/` and `overload_eval.py` reuses
+finished `metrics.json` files automatically; only seeds `49`, `50`, and `51` remain, about
+1.5 hours total on 8 vCPU):
 
 1. **Verify the generated IR snapshots (`bench/alibaba/out/seed42..seed51`):**
    - Check `sha256sum -c docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/instances.sha256`.
    - If `bench/alibaba/out/` is absent on a fresh checkout, regenerate seeds 42 to 51 with
      `python -m alibaba.adapter --nodes alibaba/data/openb_node_list_gpu_node.csv --pods alibaba/data/openb_pod_list_default.csv --seed <N> --out alibaba/out/seed<N>`.
-1. **Run the remaining seeds of Experiment 2 (`45` to `51`, X-15):**
+1. **Run the final three seeds of Experiment 2 (`49` to `51`, X-15):**
    - Build the release solver if needed (`cd solver && cargo build --release`).
-   - Run the harness from `bench/` (it reuses `seed42`, `seed43`, and `seed44` and runs
-     `45` to `51`, or pass a subset in `--test-seeds` to run in batches):
+   - Run the harness from `bench/` (it reuses `seed42` through `seed48` and runs `49`,
+     `50`, and `51`, then writes the final 9-seed `summary.json`):
      ```shell
      ../fgd-sim/.venv/bin/python -m alibaba.overload_eval \
        --ir-root alibaba/out \
