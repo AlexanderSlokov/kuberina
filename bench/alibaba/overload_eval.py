@@ -142,6 +142,8 @@ def _run_overload_config(
     extra_flags: Sequence[str],
 ) -> dict[str, object]:
     run_dir.mkdir(parents=True, exist_ok=True)
+    sys.stderr.write(f"[overload_eval] running {run_dir.parent.name}/{run_dir.name}\n")
+    sys.stderr.flush()
     cmd = [
         str(solver), "plan", "--infra", str(infra), "--workloads", str(workloads),
         "--admission", "free", *extra_flags,
