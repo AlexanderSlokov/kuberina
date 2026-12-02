@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 - **Offline snapshot planning reaches 99.28% ± 0.04% GPU allocation at 130% demand on the
   Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-15).
@@ -31,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   X-11). `alibaba-tune-sequence` (`forge/cmd/alibaba-tune-sequence`) matches all 43,335
   logged arrivals of seeds 42 to 45 Pod-for-Pod in 0.05 seconds per seed, and
   `bench/alibaba/adapter.py` accepts `--seed` directly.
+- **A first tutorial, [Plan your first cluster](docs/tutorials/plan-your-first-cluster.md).**
+  It takes a reader with no Kuberina experience from the sample manifests in
+  `forge/testdata/manifests` to a blueprint and pinned manifests, without a running
+  cluster. Every command was run at commit `c15a04c`, and each step shows the output the
+  reader should see. Writing it surfaced two defects, now tracked as K-2 (topology
+  spread ignores the standard Kubernetes zone key) and K-3 (the MSC Irina testdata and
+  the inspector predate IR v1) in `BACKLOG.md`. The tutorial and the README state both
+  limits where a reader meets them.
+- **A documentation style guide for this repository,** in `AGENTS.md` under *Writing
+  documentation*. It adapts the Kubernetes documentation style guide and page content
+  types to GitHub-rendered Markdown, and `CLAUDE.md` loads it for Claude Code.
 
 ### Changed
 - **`docs/references/PAPER.md` updated to match the repository proof of work**
@@ -147,17 +160,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   130% arrived demand and Best-Fit reaches 93.13%, both identical to the published
   figures. The comparison of Kuberina against these schedulers rests on this check. The
   record is `docs/references/sessions/2026-10-31-fgd-simulator-calibration.md`.
-- **A first tutorial, [Plan your first cluster](docs/tutorials/plan-your-first-cluster.md).**
-  It takes a reader with no Kuberina experience from the sample manifests in
-  `forge/testdata/manifests` to a blueprint and pinned manifests, without a running
-  cluster. Every command was run at commit `c15a04c`, and each step shows the output the
-  reader should see. Writing it surfaced two defects, now tracked as K-2 (topology
-  spread ignores the standard Kubernetes zone key) and K-3 (the MSC Irina testdata and
-  the inspector predate IR v1) in `BACKLOG.md`. The tutorial and the README state both
-  limits where a reader meets them.
-- **A documentation style guide for this repository,** in `AGENTS.md` under *Writing
-  documentation*. It adapts the Kubernetes documentation style guide and page content
-  types to GitHub-rendered Markdown, and `CLAUDE.md` loads it for Claude Code.
+- **The genetic algorithm's moves keep every node within capacity**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-8). Place, move, and
+  swap now pick only nodes where the Pod fits. On the Alibaba seed-42 instance, they had
+  breached capacity in 179 to 300 of 300 trials, and they breach in none at `7da3068`.
+  On MSC Irina full packing, the GA now ends with 527 active nodes and 566 affinity
+  violations, against 540 and 964 at `096177e`; it ran its full 1,000 generations in
+  2,727 seconds, against 865 seconds. On seed 42 in order, it places 6 more Pods, for
+  94.42% of the GPUs. Results of earlier GA runs are not comparable with new ones. The
+  record is `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
+
+### Fixed
+- **Free admission no longer trades a capacity breach for placed Pods**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), found by X-5). On the
+  Alibaba seed-42 instance, free admission wrote an infeasible blueprint at 107.04% GPU
+  allocation: a breach paid its 1,000,000 base penalty once, while each placed GPU
+  saved 46,560 in unplaced charges. A breach now also pays the charge for leaving every
+  Pod unplaced, so any feasible blueprint scores better. Runs without `--admission`
+  score as before: the MSC Irina seed fitness is unchanged to the digit.
+- **The banner of an infeasible blueprint is aligned.** Its second line, "# Written for
+  inspection only", carried 13 spaces of source indentation into the file. The writer
+  now lives in `solver/src/blueprint_yaml.rs`, with tests for the banner and for the
+  document shape.
+- **Affinity and anti-affinity rules now affect plans.**
+  ([#26](https://github.com/AlexanderSlokov/kuberina/issues/26)) Before this change, no
+  rule reached the solver: the fitness function looked targets up by bare Pod name, so
+  `ai/trainer` as written by `kuberina-forge` matched nothing, and the MSC Irina testdata
+  kept all its rules in a `pods:` list that the solver did not read. Targets now name a
+  declaration (`ai/trainer`, every replica) or one Pod (`ai/trainer-0003`), and a target
+  that names nothing is a parse error. Affinity follows Kubernetes semantics: one named
+  Pod on the node satisfies the rule. The inspector reads IR v1 workloads and checks
+  affinity with its own code, and the MSC Irina testdata is regenerated with
+  declaration-level rules. `make solver-irina` and `make inspector-run` work again. With the rules in force, a plan of MSC Irina takes 865
+  seconds instead of 185, uses the same 540 nodes, and leaves 964 rules unmet. Operators
+  whose workloads name targets without a namespace must add it; the error message names
+  the target. See `docs/references/sessions/2026-11-01-irina-with-affinity.md`.
+- **`make test` runs every test suite.** It covers `kuberina-forge`, the solver, the
+  inspector, and the benchmark scripts, which had no tests before.
+- **The README describes what Kuberina does today, and its commands run.**
+  ([#6](https://github.com/AlexanderSlokov/kuberina/issues/6),
+  [#14](https://github.com/AlexanderSlokov/kuberina/issues/14))
+  The `kuberina-forge in` example placed its flags after the source paths. The Go flag
+  parser stops at the first source, so the command exited with "nothing to do" and wrote
+  no IR. The example now puts flags first, and the README says why. The feature list no
+  longer claims that Kuberina injects `nodeSelector`, affinity, and toleration rules into
+  manifests: `kuberina-forge out` adds one required `nodeAffinity` per workload, and that
+  is what the README now states. A *Before you begin* section lists the tools each
+  `make` target needs, including `uv` for the inspector, benchmark, and research targets,
+  which the README had not mentioned. A *What Kuberina is not* section states that
+  Kuberina does not replace `kube-scheduler`, connect to a cluster, scale workloads, or
+  re-plan by itself. The README follows the Kubernetes documentation style guide:
+  second person, present tense, sentence-case headings, and no unmeasured performance
+  claims. The one runtime figure it quotes, 185 seconds for MSC Irina, cites its session
+  record. The licensing text is unchanged.
+
+## [0.3.0] - 2026-11-01
+
+### Added
 - **`kuberina-forge`, the Go frontend and linker, is real.** The repository root no
   longer holds a seven-line stub; `forge/` holds a working CLI with two commands.
   `kuberina-forge in` reads Kubernetes manifests — files, directories, or stdin — and
@@ -236,15 +295,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for what shipped — is recorded in `AGENTS.md`.
 
 ### Changed
-- **The genetic algorithm's moves keep every node within capacity**
-  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-8). Place, move, and
-  swap now pick only nodes where the Pod fits. On the Alibaba seed-42 instance, they had
-  breached capacity in 179 to 300 of 300 trials, and they breach in none at `7da3068`.
-  On MSC Irina full packing, the GA now ends with 527 active nodes and 566 affinity
-  violations, against 540 and 964 at `096177e`; it ran its full 1,000 generations in
-  2,727 seconds, against 865 seconds. On seed 42 in order, it places 6 more Pods, for
-  94.42% of the GPUs. Results of earlier GA runs are not comparable with new ones. The
-  record is `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
 - **Component naming disambiguation.** Three distinct artifacts were all named
   `kuberina`, so which one a bare `kuberina plan` invoked depended on `PATH`
   ordering. The Rust binary is now `kuberina-solver` (`solver/Cargo.toml`) and the
@@ -295,48 +345,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dimension is disk write throughput, not CPU, and the paper now says so. (#15, #8, #11)
 
 ### Fixed
-- **Free admission no longer trades a capacity breach for placed Pods**
-  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), found by X-5). On the
-  Alibaba seed-42 instance, free admission wrote an infeasible blueprint at 107.04% GPU
-  allocation: a breach paid its 1,000,000 base penalty once, while each placed GPU
-  saved 46,560 in unplaced charges. A breach now also pays the charge for leaving every
-  Pod unplaced, so any feasible blueprint scores better. Runs without `--admission`
-  score as before: the MSC Irina seed fitness is unchanged to the digit.
-- **The banner of an infeasible blueprint is aligned.** Its second line, "# Written for
-  inspection only", carried 13 spaces of source indentation into the file. The writer
-  now lives in `solver/src/blueprint_yaml.rs`, with tests for the banner and for the
-  document shape.
-- **Affinity and anti-affinity rules now affect plans.**
-  ([#26](https://github.com/AlexanderSlokov/kuberina/issues/26)) Before this change, no
-  rule reached the solver: the fitness function looked targets up by bare Pod name, so
-  `ai/trainer` as written by `kuberina-forge` matched nothing, and the MSC Irina testdata
-  kept all its rules in a `pods:` list that the solver did not read. Targets now name a
-  declaration (`ai/trainer`, every replica) or one Pod (`ai/trainer-0003`), and a target
-  that names nothing is a parse error. Affinity follows Kubernetes semantics: one named
-  Pod on the node satisfies the rule. The inspector reads IR v1 workloads and checks
-  affinity with its own code, and the MSC Irina testdata is regenerated with
-  declaration-level rules. `make solver-irina` and `make inspector-run` work again. With the rules in force, a plan of MSC Irina takes 865
-  seconds instead of 185, uses the same 540 nodes, and leaves 964 rules unmet. Operators
-  whose workloads name targets without a namespace must add it; the error message names
-  the target. See `docs/references/sessions/2026-11-01-irina-with-affinity.md`.
-- **`make test` runs every test suite.** It covers `kuberina-forge`, the solver, the
-  inspector, and the benchmark scripts, which had no tests before.
-- **The README describes what Kuberina does today, and its commands run.**
-  ([#6](https://github.com/AlexanderSlokov/kuberina/issues/6),
-  [#14](https://github.com/AlexanderSlokov/kuberina/issues/14))
-  The `kuberina-forge in` example placed its flags after the source paths. The Go flag
-  parser stops at the first source, so the command exited with "nothing to do" and wrote
-  no IR. The example now puts flags first, and the README says why. The feature list no
-  longer claims that Kuberina injects `nodeSelector`, affinity, and toleration rules into
-  manifests: `kuberina-forge out` adds one required `nodeAffinity` per workload, and that
-  is what the README now states. A *Before you begin* section lists the tools each
-  `make` target needs, including `uv` for the inspector, benchmark, and research targets,
-  which the README had not mentioned. A *What Kuberina is not* section states that
-  Kuberina does not replace `kube-scheduler`, connect to a cluster, scale workloads, or
-  re-plan by itself. The README follows the Kubernetes documentation style guide:
-  second person, present tense, sentence-case headings, and no unmeasured performance
-  claims. The one runtime figure it quotes, 185 seconds for MSC Irina, cites its session
-  record. The licensing text is unchanged.
 - **GA early stopping never fired, so every run cost its full generation budget.** The
   convergence check reset its stale counter on any improvement at all, including gains of
   0.0003 on a fitness of 1.58 million, so a run making arbitrarily small progress ran to
