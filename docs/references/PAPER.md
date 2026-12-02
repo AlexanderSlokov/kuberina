@@ -139,14 +139,14 @@ To allow evolutionary navigation away from infeasible states without creating fl
 
 $$\min F(\mathbf{s}) = \Phi_{\text{hard}}(\mathbf{s}) + w_{\text{node}} f_{\text{nodes}}(\mathbf{s}) + w_{\text{frag}} f_{\text{frag}}(\mathbf{s}) + w_{\text{aff}} f_{\text{aff}}(\mathbf{s}) + w_{\text{var}} f_{\text{var}}(\mathbf{s}) + w_{\text{spread}} f_{\text{spread}}(\mathbf{s}) + f_{\text{unplaced}}(\mathbf{s})$$
 
-with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 50$, and $w_{\text{spread}} = 100$:
+with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 2$, and $w_{\text{spread}} = 3$:
 
 - **$f_{\text{nodes}}$:** Count of active nodes ($y_j = 1$).
 - **$f_{\text{frag}}$:** Sum of unused constrained capacity on active nodes across $\mathcal{R}$, **plus stranded GPU capacity** (`gpu_stranding.rs`) on partially used discrete GPU devices ($0 < \text{free}_{\text{dev}} < 1{,}000$ milli-GPU), which penalizes splitting fractional GPU Pods across separate cards.
 - **$f_{\text{aff}}$:** Unmet declaration-level or Pod-level `affinity` entries (none of the named targets shares the node) plus distinct co-located `antiAffinity` Pod pairs, following Kubernetes node-domain semantics (`ir-v1.md` §3.1.1).
 - **$f_{\text{var}}$:** Sample variance of CPU utilization across active nodes.
 - **$f_{\text{spread}}$:** Sum of $\max(0, \text{skew} - \text{maxSkew})$ across `zone` and `rack` domains.
-- **$f_{\text{unplaced}}$ (`unplaced_term.rs`):** Zero without `--admission`. Under admission, each declined Pod pays $W_{\text{pod}} + W_{\text{gpu}} \cdot \text{req}_i^{\text{gpu}}$, where $W_{\text{pod}} = 2(w_{\text{node}} + w_{\text{frag}} C_{\max})$ ensures placing any Pod beats emptying any node, and on `gpuDevices` clusters $W_{\text{gpu}} = 32{,}000 \cdot W_{\text{pod}}$ so that even $0.001$ GPU ($1$ milli-GPU) strictly dominates zero-GPU Pod count.
+- **$f_{\text{unplaced}}$ (`unplaced_term.rs`):** Zero without `--admission`. Under admission, each declined Pod pays $W_{\text{pod}} + W_{\text{gpu}} \cdot \text{req}_i^{\text{gpu}}$, where $W_{\text{pod}} = 2(w_{\text{node}} + w_{\text{frag}} C_{\max})$ ensures placing any Pod beats emptying any node, and whenever any Pod requests GPU ($\text{req}_i^{\text{gpu}} > 0$), $W_{\text{gpu}} = 32{,}000 \cdot W_{\text{pod}}$ so that even $0.001$ GPU ($1$ milli-GPU) strictly dominates zero-GPU Pod count.
 - **$\Phi_{\text{hard}}$:** Continuous penalty (`1,000,000` base plus scaled overflow/selector/gang penalties, plus the full-workload unplaced charge under admission so a capacity breach never trades off against placed GPUs). Regardless of $F(\mathbf{s})$, final CLI classification (`Verdict`) rejects any plan with non-zero hard violations (`exit 1` hardware breach, `exit 2` headroom reserve breach, `exit 0` feasible).
 
 ---
@@ -171,7 +171,7 @@ Normalizing each dimension by the largest node capacity $\max_j C_j^r$ prevents 
 
 On heterogeneous GPU clusters declaring `gpuDevices` (`device_bfd.rs`), CPU-only Pods can otherwise land on GPU nodes first and exhaust host CPU while leaving GPUs idle, and heterogeneous node ratios (for example 8-GPU nodes with 12 CPU/GPU alongside 2-GPU nodes with 32–52 CPU/GPU) require best-fit matching rather than first-fit:
 
-- **Consolidating Device BFD (default mode, `unplaced = 0`):** Nodes are ordered by descending `(gpu, cpu, ram)` capacity, and Pods are ordered with GPU Pods before CPU-only Pods by `(gpu_share, num_gpu, cpu, ram)`. The solver binary-searches the smallest prefix $K \in [1, m]$ of nodes that packs 100% of Pods feasibly, scoring candidate nodes within the prefix by normalized dot-product alignment minus added device stranding (inspired by Tetris vector alignment).
+- **Consolidating Device BFD (default mode, `unplaced = 0`):** Nodes are ordered by descending `(gpu, cpu, ram)` capacity, and Pods are ordered with multi-GPU Pods (`devices > 1`) first and then by descending multi-resource scarcity $\text{share}(\text{cpu}) + \text{share}(\text{ram}) + 2\,\text{share}(\text{gpu})$. The solver binary-searches the smallest prefix $K \in [1, m]$ of nodes that packs 100% of Pods feasibly, scoring candidate nodes within the prefix by normalized dot-product alignment (plus an active-node bonus of $0.05$) minus half the added device stranding.
 - **Overload Device BFD (`--admission free`, without reading `arrival`):** GPU Pods are sorted ahead of CPU-only Pods and placed onto the feasible node and device leaving the tightest post-placement `(device residual milli-GPU, node residual CPU)`. This packs low-CPU whole-GPU Pods onto 8-GPU servers while preserving high-CPU-per-GPU 2-GPU servers for shared fractional-GPU Pods in under one second.
 
 ### 4.3. Phase 2: Capacity-Safe Genetic Algorithm
@@ -179,7 +179,7 @@ On heterogeneous GPU clusters declaring `gpuDevices` (`device_bfd.rs`), CPU-only
 Starting from the Phase 1 seed (with `population_size = 1024`, `tournament_size = 5`, `max_generations = 1000` for workloads $> 500$ Pods), Phase 2 evolves the population in parallel across CPU threads using deterministic per-individual RNG streams seeded from `StdRng::seed_from_u64(42)`:
 
 1. **Capacity-Safe Uniform Crossover (`ga_crossover.rs`):** On nearly full clusters, blind uniform crossover breaches node capacity in roughly half of offspring (`2026-11-08-ga-moves-within-capacity.md`). `crossover_within_capacity` inherits gene $i$ from parent A or B at 50% probability when that node fits on all 8 dimensions and discrete GPU devices, tries the alternate parent next, falls back to any eligible fitting node, or leaves the Pod `UNPLACED` under free admission — guaranteeing zero capacity breaches in crossover offspring. When gangs are present, `gang_repair` restores fractured gangs to a feasible parent state.
-2. **Forward-Checked Mutations and CPU-Blocker Eviction (`ga_mutation.rs`, `admission_swap.rs`):** Mutation is parameterized by expected relocations per child ($\mu = 4.0$, giving per-gene rate $p_m = \min(1, \mu / k)$) so mutation locality stays invariant to cluster size $k$. Every `place`, `move`, and `swap` candidate is filtered through `node_within_capacity` and `can_place_pod_on_node`. Under `--admission free`, each child also runs a **trade operator** (`trade_random_gpu_pod`) with 50% probability: it evicts one placed Pod on a GPU node — including **zero-GPU CPU-only Pods** that block host CPU alongside idle GPUs — and refills that node greedily with unplaced GPU Pods first.
+2. **Forward-Checked Mutations and CPU-Blocker Eviction (`ga_mutation.rs`, `admission_swap.rs`):** Mutation is parameterized by expected relocations per child ($\mu = 4.0$, giving per-gene rate $p_m = \min(1, \mu / k)$) so mutation locality stays invariant to cluster size $k$. Every `place`, `move`, and `swap` candidate is filtered through `Packing` capacity and selector checks. Under `--admission free`, 20% of selected placed genes are unplaced (`UNPLACE_SHARE = 0.2`), and 20% of child mutations end with a **trade operator** (`TRADE_SHARE = 0.2`, `trade_random_gpu_pod`): it evicts one placed Pod — including **zero-GPU CPU-only Pods** that exhaust host CPU alongside idle GPUs — and refills that node greedily with unplaced Pods ordered by largest GPU and lowest CPU first.
 3. **Relative Early Stopping (`phase2_ga.rs`):** To prevent floating-point drift of $10^{-9}$ from running out the generation budget on converged instances, the stale counter resets only when cumulative improvement exceeds `min_relative_improvement = 10^{-4}` (0.01% of current best fitness) within `early_stop_generations = 200`.
 
 ---
@@ -212,7 +212,7 @@ Table 1 reports the two complete verified configurations at commit `096177e` (`d
 | Metric | Full Packing (`096177e`) | Full Packing, Capacity-Safe GA (`7da3068`) | 20% Headroom (`096177e`) | Selector-Aware Random (10,000 trials) |
 |---|---|---|---|---|
 | **Pods placed** | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 |
-| **Hard violations (8 dims + selector)** | **0** | **0** | **0** | 379 best (439.4 ± 15.9 mean) |
+| **Hard violations (8 dims + selector)** | **0** | **0** | **0** | 378 best (439.6 ± 16.0 mean) |
 | **Active nodes** | 540 / 620 (80 freed, 12.9%) | **527 / 620** (93 freed, 15.0%) | 615 / 620 (5 freed, 0.8%) | — |
 | **Matched LP lower bound** | 353 (real `disk_write`) | 353 (real `disk_write`) | 441 (reserved `disk_write`) | — |
 | **Approximation ratio ($\alpha$)** | **1.5297** | **1.4929** | **1.3946** | — |
@@ -225,7 +225,7 @@ Table 1 reports the two complete verified configurations at commit `096177e` (`d
 
 ### 6.3. Analysis of MSC Irina Findings
 
-- **Feasibility, LP bounds, and Monte Carlo significance:** `inspector.py` and `bench/mathematical_proof.py` confirm zero capacity overflow across all eight real post-DaemonSet dimensions and zero selector violations ($p < 10^{-4}$ against 10,000 random and selector-aware random trials, whose best trial suffered 379 violations). Under `--headroom 20`, reserving 20% of every node for the Resource Canal raises active nodes from 540 to 615 while keeping max node CPU below 80%.
+- **Feasibility, LP bounds, and Monte Carlo significance:** `inspector.py` and `bench/mathematical_proof.py` confirm zero capacity overflow across all eight real post-DaemonSet dimensions and zero selector violations ($p < 10^{-4}$ against 10,000 random and selector-aware random trials, whose best trial suffered 378 violations). Under `--headroom 20`, reserving 20% of every node for the Resource Canal raises active nodes from 540 to 615 while keeping max node CPU below 80%.
 - **Impact of capacity-safe GA moves:** At `096177e`, blind GA moves frequently overflowed nodes and were discarded by selection, so the GA stopped early at generation 330 on 540 nodes with 964 soft affinity violations. Restricting `move` and `swap` to capacity-feasible targets (`7da3068`) kept every offspring valid, allowing the GA to evacuate **13 additional nodes** (540 → 527) and eliminate **398 more affinity violations** (964 → 566) across 1,000 generations.
 - **Honest limits on soft affinity weight and string lookup cost:** Even at 566 violations, soft affinity rules are not reduced to zero because default weights value one affinity violation at $w_{\text{aff}} = 5$ (`0.30%` of total fitness at `096177e`) against $w_{\text{frag}} = 1$ summed across large MB/s throughput numbers (`99.35%` of total fitness). In addition, string-based target resolution in `compute_affinity_violations` accounts for 8.96 ms of the 12.31 ms per fitness evaluation on MSC Irina (`2026-11-01-irina-with-affinity.md`), an engineering bottleneck tracked for index pre-resolution.
 
@@ -337,7 +337,7 @@ All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), IR v
 - **MSC Irina runs (§6):** Commits `096177e` and `7da3068`, recorded in `docs/references/sessions/2026-11-01-irina-with-affinity.md` and `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
 - **Alibaba FGD calibration (§7.1):** Commit `c15a04c`, recorded in `docs/references/sessions/2026-10-31-fgd-simulator-calibration.md` (`alibaba/clusterdata` at `3858992c`, `hkust-adsl/kubernetes-scheduler-simulator` at `8f3d6417`).
 - **Alibaba Experiment 1 consolidation (§7.2):** Commit `f4a8a88` (`solver/src` at `006b1ab`), recorded in `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`.
-- **Alibaba Experiment 2 overload evaluation (§7.3):** Commits `6775cc4` and `480d16b` (`solver/src` at `006b1ab`), recorded in `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`.
+- **Alibaba Experiment 2 overload evaluation (§7.3):** Commits `6775cc4`, `480d16b`, and `cdf532e` (`solver/src` at `006b1ab`), recorded in `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`.
 
 ## Acknowledgments
 

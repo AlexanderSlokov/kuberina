@@ -13,7 +13,7 @@ made the figure.
 
 ## Progress
 
-Updated 2026-11-29, after decision 20. Each completed stage has a session record:
+Updated 2026-12-02, after Stage 7 completion. Each completed stage has a session record:
 
 | Stage | Status | Record |
 |---|---|---|
@@ -25,9 +25,9 @@ Updated 2026-11-29, after decision 20. Each completed stage has a session record
 | 5. Scale check | Done | `docs/references/sessions/2026-11-03-alibaba-scale-check.md` |
 | 5a. Solver changes from decisions 12 to 14 | Done (decision 14 superseded by decision 18) | `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`, `2026-11-27-free-admission-from-walk.md`; evidence: `2026-11-06-free-ga-moves.md` |
 | 5b. Snapshot packing, CPU-only swap, GPU objective, and capacity crossover (decisions 18 and 19) | Done (`006b1ab`) | `solver/src/device_bfd.rs`, `solver/src/ga_crossover.rs` |
-| 6. Consolidation (E1-C) and 130% overload ceiling (E2-O, seeds 43 to 51; decision 20) | E1-C done; E2-O seeds 42–48 done, seeds 49–51 queued (`X-15`) | `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`, `docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/` |
+| 6. Consolidation (E1-C) and 130% overload ceiling (E2-O, seeds 43 to 51; decision 20) | Done (`X-14`, `X-15`) | `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`, `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md` |
 | 6a. Arrival-order cross-check and GA verdict, seed 42 | Done. Kept on record. | `docs/references/sessions/2026-11-27-e1-cross-check-phase1.md`, `2026-11-28-e1-cross-check-ga.md` |
-| 7. Paper section | Waits for stage 6 | — |
+| 7. Paper section | Done | `docs/references/PAPER.md` §7 |
 
 S-2 fixed the weights on 2026-11-03. During the work on the weights, one run on the
 trace continued past its planned stop. Its record tells what it showed. Its record also

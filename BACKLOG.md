@@ -138,18 +138,7 @@ Do these items last, by the rule at the top of this file.
 
 | ID | Task | Issue | Done when |
 |---|---|---|---|
-| P-1 | Replace the claim in §7 that 14,258 affinity constraints were satisfied | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | §7 reports the instance and the results of `2026-11-01-irina-with-affinity.md`, and #26 is closed |
-
----
-
-## External validation on the Alibaba GPU trace
-
-**Issue:** [#24](https://github.com/AlexanderSlokov/kuberina/issues/24) ·
-**ROADMAP:** Phase 2 (v0.4.0) · **Plan:** `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| X-15 | Run Experiment 2: 130% overload stress test on independent seeds 43 to 51 (seed 42 isolated as the calibration seed), reporting FGD online, Kuberina Phase 1 BFD, and Kuberina Phase 1 + GA. | `bench/alibaba/`, `docs/plans/benchmarks/alibaba-gpu-v2023/`, `docs/references/sessions/` | — | A session record gives per-seed and mean ± standard deviation over seeds 43 to 51 for all three columns, with inspector validation and wall-clock cost. |
+| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) now that `PAPER.md` §6 reports the instance and results of `2026-11-01-irina-with-affinity.md` and `2026-11-08-ga-moves-within-capacity.md` | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
 
 ---
 

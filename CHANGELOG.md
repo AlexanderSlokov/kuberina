@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Offline snapshot planning reaches 99.28% ± 0.04% GPU allocation at 130% demand on the
+  Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-15).
+  On nine independent test seeds (`43` to `51`, with seed `42` isolated for calibration) on
+  1,213 GPU servers and 6,212 GPUs without reading `arrival`, published online FGD places
+  `95.40% ± 0.08%` of cluster GPUs, Kuberina Phase 1 BFD (`--no-ga`) places `97.45% ± 0.12%`
+  in `0.61 ± 0.24` seconds, and Kuberina Phase 1 + GA places `99.28% ± 0.04%` (`6,167.50`
+  of `6,212` GPUs) in `1,775.30 ± 83.25` seconds across the 8 uncontended seeds (`1,992.09 ±
+  655.08` seconds across all 9), with zero inspector violations across all 20 blueprints.
+  The record is `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`.
 - **Pre-deployment node consolidation frees 114.5 to 270.3 GPU servers against online FGD
   on the Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
   X-14). Across seeds 42 to 45 at 60%, 70%, 80%, and 90% GPU demand (`16` snapshots with
@@ -24,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bench/alibaba/adapter.py` accepts `--seed` directly.
 
 ### Changed
+- **`docs/references/PAPER.md` updated to match the repository proof of work**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  [#26](https://github.com/AlexanderSlokov/kuberina/issues/26), P-1). The white paper now
+  documents the three-component IR v1 pipeline (`kuberina-forge`, `kuberina-solver`,
+  `inspector`), per-device fractional GPUs (`gpuDevices`, `gpuMilli`), stranded-GPU
+  fragmentation, device-aware BFD, capacity-safe GA crossover and mutations, relative early
+  stopping, the verified MSC Irina runs with affinity rules in force (`096177e` and
+  `7da3068`, replacing the unsupported claim of zero violations on unread `pods:` entries),
+  and the two Alibaba `cluster-trace-gpu-v2023` evaluations (`X-14` and `X-15`).
 - **Free admission plans snapshots without reading `arrival`, packs GPU Pods before
   CPU-only Pods, and keeps crossover within capacity**
   ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-12, X-13). On

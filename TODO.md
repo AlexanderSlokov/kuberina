@@ -5,20 +5,23 @@ This page tells the Founder and the next agent what to do next on the branch
 [issue #24](https://github.com/AlexanderSlokov/kuberina/issues/24).
 
 > [!IMPORTANT]
-> On 2026-11-29, the Founder set two experiments for #24:
+> Both experiments and the white paper update for #24 (`cluster-trace-gpu-v2023`) are complete:
 > 1. **Experiment 1 (Node Consolidation — DONE, X-14):** At 60%, 70%, 80%, and 90% GPU
 >    demand on seeds 42 to 45, Kuberina placed 100% of Pods (`unplaced = 0`) with zero
 >    inspector violations and freed 114.5 to 270.3 active GPU servers on average against
 >    online FGD (`docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`).
-> 2. **Experiment 2 (130% Overload Ceiling — IN PROGRESS, X-15):** Calibration seed 42
->    (`97.30%` Phase 1, `99.24%` Phase 1 + GA) and six independent test seeds (`43` to `48`,
->    mean `97.39% ± 0.11%` Phase 1 and `99.27% ± 0.05%` Phase 1 + GA against `95.40% ± 0.09%`
->    FGD online) are complete with zero inspector violations. Only three independent test
->    seeds (`49`, `50`, `51`, about 1.5 hours total) remain.
+> 2. **Experiment 2 (130% Overload Evaluation — DONE, X-15):** Calibration seed 42
+>    (`97.30%` Phase 1, `99.24%` Phase 1 + GA) and all nine independent test seeds (`43` to
+>    `51`, mean `97.45% ± 0.12%` Phase 1 and `99.28% ± 0.04%` Phase 1 + GA against
+>    `95.40% ± 0.08%` FGD online) are complete with zero inspector violations across all 20
+>    blueprints (`docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`).
+> 3. **White paper (`PAPER.md` — DONE, Stage 7 & P-1):** `docs/references/PAPER.md` now
+>    matches the current repository, MSC Irina affinity results (`096177e`, `7da3068`), and
+>    Alibaba trace results (`X-1`, `X-14`, `X-15`).
 
 To use this page, find your section. Start at its first item. When an item is complete,
 remove it. When `BACKLOG.md` contains an item, remove it from this page. Updated
-2026-11-29.
+2026-12-02.
 
 The [plan for #24](docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md) is the plan of
 record. Its *Progress* table shows the status of each stage. Its section 8 lists the
@@ -54,52 +57,25 @@ these decisions.
     - `research/testdata/irina_*.yaml` from `make research-generate-testdata`.
     - Six small `*.out` files in `docs/plans/benchmarks/alibaba-gpu-v2023/x1-seed42/`.
 
+1. **Review and merge branch `24-challenge-alibaba`**, then close
+   [issue #26](https://github.com/AlexanderSlokov/kuberina/issues/26) (`P-1` in
+   `BACKLOG.md` is ready to close now that `PAPER.md` §6 reports the `096177e` and
+   `7da3068` MSC Irina results).
+
 ## For the current agent (next session)
 
-Complete backlog item **X-15** in `BACKLOG.md` (seeds `42` to `48` are already on disk in
-`docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/` and `overload_eval.py` reuses
-finished `metrics.json` files automatically; only seeds `49`, `50`, and `51` remain, about
-1.5 hours total on 8 vCPU):
-
-1. **Verify the generated IR snapshots (`bench/alibaba/out/seed42..seed51`):**
-   - Check `sha256sum -c docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload/instances.sha256`.
-   - If `bench/alibaba/out/` is absent on a fresh checkout, regenerate seeds 42 to 51 with
-     `python -m alibaba.adapter --nodes alibaba/data/openb_node_list_gpu_node.csv --pods alibaba/data/openb_pod_list_default.csv --seed <N> --out alibaba/out/seed<N>`.
-1. **Run the final three seeds of Experiment 2 (`49` to `51`, X-15):**
-   - Build the release solver if needed (`cd solver && cargo build --release`).
-   - Run the harness from `bench/` (it reuses `seed42` through `seed48` and runs `49`,
-     `50`, and `51`, then writes the final 9-seed `summary.json`):
-     ```shell
-     ../fgd-sim/.venv/bin/python -m alibaba.overload_eval \
-       --ir-root alibaba/out \
-       --discrete-csv ../fgd-sim/experiments/analysis/expected_results/analysis_allo_discrete.csv \
-       --solver ../solver/target/release/kuberina-solver \
-       --inspector ../inspector/inspector.py \
-       --out ../docs/plans/benchmarks/alibaba-gpu-v2023/exp2-overload \
-       --calibration-seed 42 \
-       --test-seeds 43,44,45,46,47,48,49,50,51
-     ```
-   - Note: `arrival`-stripped byte identity on seed 42 Phase 1 (`463,362` bytes) was
-     verified on 2026-11-29.
-1. **Write the session record and close Stage 6:**
-   - Write `docs/references/sessions/2026-11-29-alibaba-overload-ceiling.md` in
-     ASD-STE100 Simplified Technical English with calibration seed 42 isolated, per-seed
-     and mean ± standard deviation over independent seeds 43 to 51 across all three
-     columns (`FGD online`, `Kuberina Phase 1 BFD`, `Kuberina Phase 1 + GA`), inspector
-     verification, and wall-clock cost.
-   - Remove `X-15` from `BACKLOG.md`, add the result to `CHANGELOG.md`, and mark Stage 6
-     `Done` in `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md` so Stage 7 (`PAPER.md`)
-     can proceed.
+All stages of `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md` (Stages 1 to 7) on
+`cluster-trace-gpu-v2023` are complete. After the Founder reviews `24-challenge-alibaba`,
+select the next item from `BACKLOG.md` (`S-1`, `K-2`, `D-2`, or `D-4`) or from the list
+below.
 
 ## Later, outside #24
 
-Do these tasks after #24 is complete:
+Do these tasks after #24 `cluster-trace-gpu-v2023` is merged:
 
 - **S-1:** Open a GitHub issue. Change affinity targets and spread groups to indices one
   time at load.
 - **K-2:** Make topology spread read `topology.kubernetes.io/zone`.
-- **P-1:** Correct section 7 of the paper with the MSC Irina results of `096177e`. Then
-  close [issue #26](https://github.com/AlexanderSlokov/kuberina/issues/26).
 - **Research parser:** Update `research/src/kuberina/parser.py` for `gpuDevices`,
   `gpuMilli`, and `arrival`, or state its scope in `docs/references/ir-v1.md`.
 - **User documentation:** Write how-to guides for shared GPUs and admission in
@@ -137,3 +113,5 @@ MSC Irina is the regression check for each solver change. Run the solver without
 | X-11 | `alibaba-tune-sequence` matches all 43,335 arrivals of seeds 42 to 45 in 0.05 s/seed; seeds 42 to 51 generated | `367d566` | `forge/cmd/alibaba-tune-sequence` |
 | X-12, X-13 | `--admission free` drops `arrival`, packs GPU Pods first (`97.30%` Phase 1 on seed 42 in 0.49 s), and keeps crossover within capacity | `006b1ab` | `solver/src/device_bfd.rs`, `solver/src/ga_crossover.rs` |
 | X-14 | Experiment 1 consolidation (60% to 90% load, seeds 42 to 45): 100% Pods placed, 0 violations, 114.5 to 270.3 GPU servers freed vs FGD | `f4a8a88` | `2026-11-29-alibaba-node-consolidation.md` |
+| X-15 | Experiment 2 overload ceiling (130% load, calibration seed 42 + test seeds 43 to 51): `97.45% ± 0.12%` Phase 1 and `99.28% ± 0.04%` Phase 1 + GA vs `95.40% ± 0.08%` FGD online, 0 violations | `cdf532e` | `2026-12-01-alibaba-overload-ceiling.md` |
+| Stage 7 & P-1 | `PAPER.md` updated for IR v1, MSC Irina with affinity (`096177e`, `7da3068`), and Alibaba GPU trace (`X-14`, `X-15`) | `cdf532e` | `docs/references/PAPER.md` |

@@ -101,10 +101,11 @@ published results of the Alibaba team.
 
   - Plan: `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`.
   - *Alibaba `cluster-trace-gpu-v2023`:* The FGD simulator gives the published seed-42
-    result of FGD. The trace adapter writes the instance as IR. **Shipped.** Next:
-    measure pre-deployment node consolidation at 60% to 90% GPU demand (100% of Pods
-    placed) and the 130% overload capacity ceiling on independent seeds 43 to 51 (seed 42
-    isolated for calibration).
+    result of FGD. The trace adapter writes the instance as IR. Pre-deployment node
+    consolidation at 60% to 90% GPU demand (`unplaced = 0`, 114.5 to 270.3 GPU servers
+    freed vs FGD) and the 130% overload evaluation on independent seeds 43 to 51 (`97.45%`
+    Phase 1 BFD, `99.28%` Phase 1 + GA vs `95.40%` online FGD, with seed 42 isolated for
+    calibration) are recorded and added to `PAPER.md` §7. **Done.**
   - *GPU model for each device:* A fractional GPU request must fit on one device.
     **Shipped.**
   - *Admission:* When the demand is more than the capacity, the solver can leave Pods
