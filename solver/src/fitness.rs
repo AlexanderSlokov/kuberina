@@ -6,10 +6,14 @@
 //!
 //! Lower is better. Φ(s) = large scalar if any hard constraint violated.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::csp::{compute_capacity_overflow, compute_selector_violations};
-use crate::model::{Blueprint, FitnessWeights, Node, Pod, PodGroup, ResourceVector, Scorecard};
+use crate::csp::{compute_capacity_overflow, compute_selector_violations, node_within_capacity};
+use crate::gpu_stranding::stranded_gpu;
+use crate::model::{
+    Blueprint, FitnessWeights, Node, Pod, PodGroup, ResourceVector, Scorecard, UNPLACED, placements,
+};
+use crate::unplaced_term::compute_unplaced_penalty;
 
 /// Compute weighted-sum fitness score for a blueprint.
 ///
@@ -23,26 +27,33 @@ pub fn compute_fitness(
 ) -> (f64, Scorecard) {
     let mut sc = Scorecard::default();
 
-    let penalty = compute_hard_penalty(blueprint, pods, nodes, groups, &mut sc);
+    let penalty = compute_hard_penalty(blueprint, pods, nodes, groups, &mut sc)
+        + breach_surcharge(&sc, weights);
 
     let f_nodes = count_active_nodes(&blueprint.assignment, nodes.len()) as f64;
-    let f_frag = compute_fragmentation(&blueprint.node_load, nodes);
+    // WHY stranded GPUs: room left on a partly used device serves only small Pods
+    // (plan #24, §8 decision 7). Zero on clusters without devices.
+    let f_frag = compute_fragmentation(&blueprint.node_load, nodes)
+        + stranded_gpu(&blueprint.assignment, pods, nodes);
     let f_aff = compute_affinity_violations(&blueprint.assignment, pods) as f64;
     let f_var = compute_utilization_variance(&blueprint.node_load, nodes);
     let f_spread = compute_topology_spread_penalty(&blueprint.assignment, pods, nodes);
+    let unplaced = compute_unplaced_penalty(&blueprint.assignment, pods, &weights.unplaced);
 
     sc.active_nodes = f_nodes;
     sc.fragmentation = f_frag;
     sc.affinity_violations = f_aff;
     sc.utilization_variance = f_var;
     sc.topology_spread_penalty = f_spread;
+    sc.unplaced_penalty = unplaced;
 
     let fitness = penalty
         + weights.node_count * f_nodes
         + weights.fragmentation * f_frag
         + weights.affinity_violation * f_aff
         + weights.utilization_variance * f_var
-        + weights.topology_spread * f_spread;
+        + weights.topology_spread * f_spread
+        + unplaced;
 
     (fitness, sc)
 }
@@ -56,10 +67,9 @@ pub fn compute_fitness(
 /// assert_eq!(count_active_nodes(&[0, 0, 2], 3), 2);
 /// ```
 pub fn count_active_nodes(assignment: &[usize], _num_nodes: usize) -> usize {
-    let mut seen = std::collections::HashSet::new();
-    for &n in assignment {
-        seen.insert(n);
-    }
+    let seen: HashSet<usize> = placements(assignment)
+        .map(|(_, node_idx)| node_idx)
+        .collect();
     seen.len()
 }
 
@@ -101,35 +111,80 @@ pub fn compute_fragmentation(node_load: &[ResourceVector], nodes: &[Node]) -> f6
 
 /// f_affinity: count soft affinity/anti-affinity violations.
 ///
-/// Affinity: pods that WANT to be on the same node but aren't.
-/// Anti-affinity: pods that DON'T want to be on the same node but are.
+/// Follows Kubernetes semantics with the node as the topology domain (IR v1
+/// §3.1.1, #26). An affinity entry is violated when none of the pods it names
+/// shares the pod's node. An anti-affinity violation is one pair of pods on the
+/// same node, counted once whichever pod declared it.
+///
+/// ```ignore
+/// let violations = compute_affinity_violations(&blueprint.assignment, &pods);
+/// ```
 pub fn compute_affinity_violations(assignment: &[usize], pods: &[Pod]) -> usize {
-    let name_to_idx: HashMap<&str, usize> = pods
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.name.as_str(), i))
-        .collect();
+    let index_of = identity_index(pods);
+    unmet_affinity_entries(assignment, pods, &index_of)
+        + colocated_anti_affinity_pairs(assignment, pods, &index_of)
+}
 
-    let mut violations = 0_usize;
+/// Map each pod's `(namespace, name)` to its index, without allocating.
+fn identity_index(pods: &[Pod]) -> HashMap<(&str, &str), usize> {
+    pods.iter()
+        .enumerate()
+        .map(|(i, p)| ((p.namespace.as_str(), p.name.as_str()), i))
+        .collect()
+}
+
+/// Affinity entries with no named pod on the declaring pod's node.
+fn unmet_affinity_entries(
+    assignment: &[usize],
+    pods: &[Pod],
+    index_of: &HashMap<(&str, &str), usize>,
+) -> usize {
+    let mut unmet = 0;
     for (i, pod) in pods.iter().enumerate() {
-        for target_name in &pod.affinity_targets {
-            if let Some(&target_idx) = name_to_idx.get(target_name.as_str()) {
-                // WHY: only count once per pair — check i < target_idx
-                if i < target_idx && assignment[i] != assignment[target_idx] {
-                    violations += 1;
-                }
-            }
+        // WHY skip: a declined Pod is on no node, so it has nothing to be near (X-4).
+        if assignment[i] == UNPLACED {
+            continue;
         }
-        for target_name in &pod.anti_affinity_targets {
-            if let Some(&target_idx) = name_to_idx.get(target_name.as_str())
-                && i < target_idx
-                && assignment[i] == assignment[target_idx]
-            {
-                violations += 1;
+        for entry in &pod.affinity_targets {
+            let named: Vec<usize> = entry
+                .iter()
+                .filter_map(|t| lookup_identity(index_of, t))
+                .collect();
+            // WHY skip an empty entry: it names no other pod (for example, a
+            // single-replica declaration naming itself), so there is nothing to be near.
+            if !named.is_empty() && named.iter().all(|&j| assignment[j] != assignment[i]) {
+                unmet += 1;
             }
         }
     }
-    violations
+    unmet
+}
+
+/// Distinct anti-affinity pairs that share a node.
+fn colocated_anti_affinity_pairs(
+    assignment: &[usize],
+    pods: &[Pod],
+    index_of: &HashMap<(&str, &str), usize>,
+) -> usize {
+    let mut pairs = HashSet::new();
+    for (i, pod) in pods.iter().enumerate() {
+        for target in &pod.anti_affinity_targets {
+            let Some(j) = lookup_identity(index_of, target) else {
+                continue;
+            };
+            // WHY the UNPLACED test: two declined Pods share no node (X-4).
+            if i != j && assignment[i] == assignment[j] && assignment[i] != UNPLACED {
+                pairs.insert((i.min(j), i.max(j)));
+            }
+        }
+    }
+    pairs.len()
+}
+
+/// Find the pod whose `namespace/podname` identity equals `target`.
+fn lookup_identity(index_of: &HashMap<(&str, &str), usize>, target: &str) -> Option<usize> {
+    let (namespace, name) = target.split_once('/')?;
+    index_of.get(&(namespace, name)).copied()
 }
 
 /// f_var: variance of CPU utilization across active nodes.
@@ -205,7 +260,7 @@ pub fn compute_topology_spread_penalty(assignment: &[usize], pods: &[Pod], nodes
                 }
                 None => false,
             };
-            if !same_spread {
+            if !same_spread || assignment[j] == UNPLACED {
                 continue;
             }
             let node = &nodes[assignment[j]];
@@ -302,10 +357,25 @@ fn compute_hard_penalty(
     total
 }
 
+/// The unplaced-charge ceiling, added once when any hard constraint is breached.
+///
+/// WHY: with admission, placing a Pod saves its unplaced charge. On the Alibaba trace
+/// (X-5), a breach of capacity saved more than its 1,000,000 base penalty, and free
+/// admission wrote an infeasible blueprint. With the ceiling added, a breach costs more
+/// than declining every Pod. Zero without admission, so other runs score as before.
+fn breach_surcharge(sc: &Scorecard, weights: &FitnessWeights) -> f64 {
+    let breached = sc.capacity_penalty > 0.0 || sc.selector_penalty > 0.0 || sc.gang_penalty > 1e-9;
+    if breached {
+        weights.unplaced.ceiling
+    } else {
+        0.0
+    }
+}
+
 /// Soft penalty if any gang pod can't fit on its assigned node.
 ///
 /// Penalty scales linearly with the number of missing pods to reach min_members.
-fn gang_penalty(blueprint: &Blueprint, _pods: &[Pod], nodes: &[Node], groups: &[PodGroup]) -> f64 {
+fn gang_penalty(blueprint: &Blueprint, pods: &[Pod], nodes: &[Node], groups: &[PodGroup]) -> f64 {
     let mut penalty = 0.0_f64;
     for group in groups {
         let placed = group
@@ -313,9 +383,14 @@ fn gang_penalty(blueprint: &Blueprint, _pods: &[Pod], nodes: &[Node], groups: &[
             .iter()
             .filter(|&&pod_idx| {
                 let node_idx = blueprint.assignment[pod_idx];
-                nodes[node_idx]
-                    .allocatable
-                    .fits(blueprint.node_load[node_idx])
+                node_idx != UNPLACED
+                    && node_within_capacity(
+                        node_idx,
+                        &blueprint.assignment,
+                        &blueprint.node_load,
+                        pods,
+                        nodes,
+                    )
             })
             .count();
         if placed < group.min_members {
@@ -344,6 +419,8 @@ mod tests {
             group_name: String::new(),
             topology_spread: None,
             observed: None,
+            gpu_share: None,
+            arrival: None,
         }
     }
 
@@ -355,6 +432,7 @@ mod tests {
             taints: vec![],
             zone: String::new(),
             rack: String::new(),
+            gpu_devices: None,
         }
     }
 
@@ -380,10 +458,80 @@ mod tests {
     }
 
     #[test]
+    fn affinity_target_is_matched_by_namespaced_identity() {
+        // Regression for #26: targets were looked up by bare pod name, so a
+        // resolved identity such as "ns/b" never matched and no rule counted.
+        let pods = vec![
+            Pod {
+                affinity_targets: vec![vec!["ns/b".into()]],
+                ..pod("a")
+            },
+            pod("b"),
+        ];
+        assert_eq!(compute_affinity_violations(&[0, 1], &pods), 1);
+    }
+
+    #[test]
+    fn rule_declared_by_the_later_pod_is_counted() {
+        // Regression for #26: the pair was counted only from the pod with the lower
+        // index, so a rule that only the later pod declared was never scored.
+        let pods = vec![
+            pod("a"),
+            Pod {
+                anti_affinity_targets: vec!["ns/a".into()],
+                ..pod("b")
+            },
+        ];
+        assert_eq!(compute_affinity_violations(&[0, 0], &pods), 1);
+    }
+
+    #[test]
+    fn symmetric_anti_affinity_pair_is_counted_once() {
+        let pods = vec![
+            Pod {
+                anti_affinity_targets: vec!["ns/b".into()],
+                ..pod("a")
+            },
+            Pod {
+                anti_affinity_targets: vec!["ns/a".into()],
+                ..pod("b")
+            },
+        ];
+        assert_eq!(compute_affinity_violations(&[0, 0], &pods), 1);
+    }
+
+    #[test]
+    fn affinity_entry_is_satisfied_by_one_of_its_pods() {
+        // Kubernetes podAffinity semantics (#26): one named pod on the node suffices.
+        let pods = vec![
+            Pod {
+                affinity_targets: vec![vec!["ns/b".into(), "ns/c".into()]],
+                ..pod("a")
+            },
+            pod("b"),
+            pod("c"),
+        ];
+        assert_eq!(compute_affinity_violations(&[0, 0, 1], &pods), 0);
+    }
+
+    #[test]
+    fn affinity_entry_with_no_named_pod_nearby_is_one_violation() {
+        let pods = vec![
+            Pod {
+                affinity_targets: vec![vec!["ns/b".into(), "ns/c".into()]],
+                ..pod("a")
+            },
+            pod("b"),
+            pod("c"),
+        ];
+        assert_eq!(compute_affinity_violations(&[0, 1, 2], &pods), 1);
+    }
+
+    #[test]
     fn affinity_violation_detected() {
         let pods = vec![
             Pod {
-                affinity_targets: vec!["b".into()],
+                affinity_targets: vec![vec!["ns/b".into()]],
                 ..pod("a")
             },
             pod("b"),
@@ -395,7 +543,7 @@ mod tests {
     fn affinity_satisfied_no_violation() {
         let pods = vec![
             Pod {
-                affinity_targets: vec!["b".into()],
+                affinity_targets: vec![vec!["ns/b".into()]],
                 ..pod("a")
             },
             pod("b"),
@@ -407,7 +555,7 @@ mod tests {
     fn anti_affinity_violation() {
         let pods = vec![
             Pod {
-                anti_affinity_targets: vec!["b".into()],
+                anti_affinity_targets: vec!["ns/b".into()],
                 ..pod("a")
             },
             pod("b"),
@@ -484,5 +632,110 @@ mod tests {
         // Better: [0,1,0] → zone-a=2, zone-b=1 → skew=1 → no penalty
         let penalty = compute_topology_spread_penalty(&[0, 1, 0], &pods, &nodes);
         assert!((penalty - 0.0).abs() < 1e-9);
+    }
+
+    // ─── Per-device GPU (IR v1 §3.4, X-3) ───────────────────────────────
+
+    use crate::test_fixtures::{eight_gpu_node, sixty_percent_then_half};
+
+    /// All nine done-when pods on one eight-device node, as one gang of nine.
+    fn device_bound_gang() -> (Blueprint, Vec<Pod>, Vec<Node>, PodGroup) {
+        let pods = sixty_percent_then_half();
+        let nodes = vec![eight_gpu_node("a")];
+        let assignment = vec![0; pods.len()];
+        let node_load = crate::phase1_ffd::compute_node_loads(&assignment, &pods, 1);
+        let blueprint = Blueprint {
+            assignment,
+            fitness: 0.0,
+            node_load,
+            scorecard: Default::default(),
+        };
+        let group = PodGroup {
+            name: "g".into(),
+            pod_indices: (0..pods.len()).collect(),
+            min_members: pods.len(),
+            node_selector: HashMap::new(),
+            colocate: false,
+        };
+        (blueprint, pods, nodes, group)
+    }
+
+    #[test]
+    fn gang_on_a_node_whose_devices_cannot_hold_it_is_penalized() {
+        let (blueprint, pods, nodes, group) = device_bound_gang();
+        assert!(gang_penalty(&blueprint, &pods, &nodes, &[group]) > 0.0);
+    }
+
+    // ─── Unplaced Pods (IR v1 §4.1, X-4) ────────────────────────────────
+
+    use crate::model::UNPLACED;
+
+    #[test]
+    fn unplaced_pod_activates_no_node() {
+        assert_eq!(count_active_nodes(&[0, UNPLACED], 1), 1);
+    }
+
+    #[test]
+    fn two_unplaced_pods_do_not_share_a_node() {
+        let pods = vec![
+            Pod {
+                anti_affinity_targets: vec!["ns/b".into()],
+                ..pod("a")
+            },
+            pod("b"),
+        ];
+        assert_eq!(compute_affinity_violations(&[UNPLACED, UNPLACED], &pods), 0);
+    }
+
+    #[test]
+    fn unplaced_pod_has_no_unmet_affinity() {
+        let pods = vec![
+            Pod {
+                affinity_targets: vec![vec!["ns/b".into()]],
+                ..pod("a")
+            },
+            pod("b"),
+        ];
+        assert_eq!(compute_affinity_violations(&[UNPLACED, 0], &pods), 0);
+    }
+
+    #[test]
+    fn unplaced_pod_is_outside_every_spread_domain() {
+        use crate::model::TopologySpread;
+        let ts = Some(TopologySpread {
+            max_skew: 1,
+            topology_key: "zone".into(),
+        });
+        let pods: Vec<Pod> = ["w-0000", "w-0001", "w-0002"]
+            .iter()
+            .map(|n| Pod {
+                topology_spread: ts.clone(),
+                ..pod(n)
+            })
+            .collect();
+        let nodes = vec![
+            Node {
+                zone: "a".into(),
+                ..node("n0", 4.0, 16.0)
+            },
+            Node {
+                zone: "b".into(),
+                ..node("n1", 4.0, 16.0)
+            },
+        ];
+        // Placed: one per zone. The unplaced replica counts in neither.
+        assert_eq!(
+            compute_topology_spread_penalty(&[0, 1, UNPLACED], &pods, &nodes),
+            0.0
+        );
+    }
+
+    #[test]
+    fn unplaced_gang_member_counts_as_missing() {
+        let (mut blueprint, pods, nodes, group) = device_bound_gang();
+        blueprint.assignment[8] = UNPLACED;
+        blueprint.node_load =
+            crate::phase1_ffd::compute_node_loads(&blueprint.assignment, &pods, 1);
+        assert!(gang_penalty(&blueprint, &pods, &nodes, &[group]) > 0.0);
     }
 }

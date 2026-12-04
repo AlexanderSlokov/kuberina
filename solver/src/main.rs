@@ -11,15 +11,25 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 
-use kuberina_solver::csp::{compute_overflow_by_dimension, compute_selector_violations};
-use kuberina_solver::fitness::compute_fitness;
-use kuberina_solver::model::{
-    Blueprint, FfdWeights, FitnessWeights, GaConfig, Node, Pod, ResourceVector,
+use kuberina_solver::admission::{
+    Admission, admit_in_order, admit_in_order_without_repair, enforce_in_order_rule,
+    ffd_with_admission, gpu_allocation,
 };
-use kuberina_solver::parser::{IR_API_VERSION, KIND_BLUEPRINT, load_infra, load_workloads};
+use kuberina_solver::admission_ir::arrival_order;
+use kuberina_solver::blueprint_yaml::{BlueprintVerdict, render_blueprint_yaml};
+use kuberina_solver::csp::{compute_overflow_by_dimension, compute_selector_violations};
+use kuberina_solver::device_bfd::consolidating_device_seed;
+use kuberina_solver::fitness::compute_fitness;
+use kuberina_solver::gpu_ir::check_device_inputs;
+use kuberina_solver::model::{
+    Blueprint, FfdWeights, FitnessWeights, GaConfig, Node, Pod, ResourceVector, UNPLACED,
+    placements,
+};
+use kuberina_solver::parser::{load_infra, load_workloads};
 use kuberina_solver::phase0::pre_deduct_daemonsets;
 use kuberina_solver::phase1_ffd::ffd_warmstart;
 use kuberina_solver::phase2_ga::{GaOutcome, run_ga};
+use kuberina_solver::unplaced_term::derive_unplaced_weights;
 
 #[derive(Parser)]
 #[command(
@@ -44,6 +54,15 @@ enum Commands {
         /// Reserve this percentage of every node's capacity (e.g., 20 keeps 20% free)
         #[arg(long)]
         headroom: Option<f64>,
+        /// Allow Pods to stay unplaced: `in-order` (by `arrival`) or `free` (IR v1 §4.1)
+        #[arg(long)]
+        admission: Option<Admission>,
+        /// Stop after Phase 1 (FFD or the admission walk) and skip the GA (ADR-0003)
+        #[arg(long)]
+        no_ga: bool,
+        /// Run the in-order walk by best fit alone, moving no admitted Pod (FGD's rule)
+        #[arg(long)]
+        no_repair: bool,
     },
 }
 
@@ -55,7 +74,16 @@ fn main() {
             infra,
             workloads,
             headroom,
-        } => run_plan(&infra, &workloads, validate_headroom(headroom)),
+            admission,
+            no_ga,
+            no_repair,
+        } => run_plan(
+            &infra,
+            &workloads,
+            validate_headroom(headroom),
+            admission,
+            Phase1Switches { no_ga, no_repair },
+        ),
     }
 }
 
@@ -134,7 +162,13 @@ fn reserve_headroom(nodes: &[Node], headroom_pct: f64) -> Vec<Node> {
 /// ```ignore
 /// run_plan("testdata/homelab_infra.yaml", "testdata/homelab_workloads.yaml", None);
 /// ```
-fn run_plan(infra_path: &str, workloads_path: &str, headroom: Option<f64>) {
+fn run_plan(
+    infra_path: &str,
+    workloads_path: &str,
+    headroom: Option<f64>,
+    admission: Option<Admission>,
+    switches: Phase1Switches,
+) {
     let start = Instant::now();
 
     let (raw_nodes, daemon_sets) = load_infra(infra_path).unwrap_or_else(|e| {
@@ -145,6 +179,12 @@ fn run_plan(infra_path: &str, workloads_path: &str, headroom: Option<f64>) {
         eprintln!("Error loading workloads: {e}");
         std::process::exit(1);
     });
+    check_device_inputs(&raw_nodes, &pods).unwrap_or_else(|e| {
+        eprintln!("Error in GPU device inputs: {e}");
+        std::process::exit(1);
+    });
+    let order = walk_order(admission, &pods);
+    check_no_repair(switches.no_repair, order.is_some());
 
     eprintln!(
         "Loaded {} nodes, {} daemonsets, {} pods, {} groups",
@@ -153,6 +193,7 @@ fn run_plan(infra_path: &str, workloads_path: &str, headroom: Option<f64>) {
         pods.len(),
         groups.len(),
     );
+    report_duration("load", start);
 
     // Phase 0: DaemonSet pre-deduction (ballast water)
     let net_nodes = pre_deduct_daemonsets(&raw_nodes, &daemon_sets);
@@ -171,38 +212,172 @@ fn run_plan(infra_path: &str, workloads_path: &str, headroom: Option<f64>) {
     };
 
     // Phase 1: FFD warm-start (stow heaviest containers first)
-    let ffd_weights = FfdWeights::default();
-    let mut seed = ffd_warmstart(&pods, &planning_nodes, &ffd_weights);
-    let fitness_weights = FitnessWeights::default();
-    let (fitness, sc) = compute_fitness(&seed, &pods, &planning_nodes, &groups, &fitness_weights);
-    seed.fitness = fitness;
-    seed.scorecard = sc.clone();
-    eprintln!("Phase 1 (FFD): seed fitness = {:.4}", seed.fitness);
-
-    // Phase 2: GA optimization (evolutionary stowage planning)
-    // WHY: auto-scale GA params based on problem size (ga_estimation.md §3).
-    let ga_config = select_ga_config(pods.len());
-    let outcome = run_ga(
-        &seed,
+    let mut fitness_weights = FitnessWeights::default();
+    if admission.is_some() {
+        fitness_weights.unplaced =
+            derive_unplaced_weights(&pods, &planning_nodes, &fitness_weights);
+        eprintln!(
+            "Unplaced-Pod weights: {:.4} per Pod, {:.4} per GPU",
+            fitness_weights.unplaced.per_pod, fitness_weights.unplaced.per_gpu,
+        );
+    }
+    let phase1 = Instant::now();
+    let mut seed = seed_blueprint(
+        admission,
+        order.as_deref(),
+        switches.no_repair,
         &pods,
         &planning_nodes,
-        &groups,
-        &ga_config,
-        &fitness_weights,
     );
-    report_ga_termination(&outcome, &ga_config);
-    let best = outcome.best;
+    score(&mut seed, &pods, &planning_nodes, &groups, &fitness_weights);
+    eprintln!("Phase 1 (FFD): seed fitness = {:.4}", seed.fitness);
+    report_duration("Phase 1", phase1);
+
+    // Phase 2: GA optimization (evolutionary stowage planning)
+    let mut best = if switches.no_ga {
+        eprintln!("Phase 2 (GA): skipped (--no-ga)");
+        seed
+    } else {
+        let free_admission = admission == Some(Admission::Free);
+        optimize(
+            &seed,
+            &pods,
+            &planning_nodes,
+            &groups,
+            &fitness_weights,
+            free_admission,
+        )
+    };
+    if let (Some(Admission::InOrder), Some(order)) = (admission, &order) {
+        // WHY: the GA moves Pods without knowing the in-order rule (IR v1 §4.1).
+        let rule = Instant::now();
+        best = enforce_in_order_rule(&best.assignment, &pods, &planning_nodes, order);
+        score(&mut best, &pods, &planning_nodes, &groups, &fitness_weights);
+        report_duration("in-order rule", rule);
+    }
 
     let elapsed = start.elapsed().as_secs_f64();
     // Print the blueprint against real capacity — the reserve is withheld from the
     // optimizer, not from the operator reading the result.
     let verdict = classify(&best, &pods, &net_nodes, &planning_nodes, headroom);
     let infeasible = matches!(verdict, Verdict::Infeasible { .. });
-    print_blueprint(&best, &pods, &net_nodes, elapsed, infeasible);
+    let written = BlueprintVerdict {
+        feasible: !infeasible,
+        admission,
+    };
+    print_blueprint(&best, &pods, &net_nodes, elapsed, written);
     report_verdict(&verdict);
     if verdict.exit_code() != 0 {
         std::process::exit(verdict.exit_code());
     }
+}
+
+/// Run the GA from `seed` and report how it ended.
+///
+/// ```ignore
+/// let best = optimize(&seed, &pods, &nodes, &groups, &weights, false);
+/// ```
+fn optimize(
+    seed: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[kuberina_solver::model::PodGroup],
+    weights: &FitnessWeights,
+    free_admission: bool,
+) -> Blueprint {
+    // WHY: auto-scale GA params based on problem size (ga_estimation.md §3).
+    let mut ga_config = select_ga_config(pods.len());
+    ga_config.free_admission = free_admission;
+    let ga = Instant::now();
+    let outcome = run_ga(seed, pods, nodes, groups, &ga_config, weights);
+    report_ga_termination(&outcome, &ga_config);
+    report_duration("Phase 2 (GA)", ga);
+    outcome.best
+}
+
+/// Print how long one part of the run took, for cost measurements (backlog X-5).
+///
+/// ```ignore
+/// report_duration("Phase 1", phase1_start); // Timing: Phase 1 0.42 s
+/// ```
+fn report_duration(part: &str, since: Instant) {
+    eprintln!("Timing: {part} {:.2} s", since.elapsed().as_secs_f64());
+}
+
+/// The two switches that change Phase 1 and what follows it.
+#[derive(Debug, Clone, Copy)]
+struct Phase1Switches {
+    /// Stop after Phase 1 (`--no-ga`, S-2d).
+    no_ga: bool,
+    /// Walk by best fit alone (`--no-repair`, X-9).
+    no_repair: bool,
+}
+
+/// The arrival order the walk follows, if the run walks (`--admission in-order`).
+///
+/// Free admission never reads `arrival` (plan #24, decision 18, backlog X-12), so
+/// manifests from `kuberina-forge in` plan identically to trace workloads.
+fn walk_order(admission: Option<Admission>, pods: &[Pod]) -> Option<Vec<usize>> {
+    if admission != Some(Admission::InOrder) {
+        return None;
+    }
+    Some(arrival_order(pods).unwrap_or_else(|e| {
+        eprintln!("Error in arrival order: {e}");
+        std::process::exit(1);
+    }))
+}
+
+/// Exit when `--no-repair` is set on a run that does not walk.
+fn check_no_repair(no_repair: bool, walks: bool) {
+    if no_repair && !walks {
+        eprintln!(
+            "Error: --no-repair changes the in-order walk, which requires --admission in-order"
+        );
+        std::process::exit(1);
+    }
+}
+
+/// The Phase 1 placement: the in-order walk for `in-order`, snapshot BFD/FFD for `free`,
+/// consolidating device BFD on `gpuDevices` clusters, and `ffd_warmstart` otherwise.
+fn seed_blueprint(
+    admission: Option<Admission>,
+    order: Option<&[usize]>,
+    no_repair: bool,
+    pods: &[Pod],
+    nodes: &[Node],
+) -> Blueprint {
+    let ffd_weights = FfdWeights::default();
+    match (admission, order) {
+        (Some(Admission::InOrder), Some(order)) => walk_seed(order, no_repair, pods, nodes),
+        (Some(Admission::Free), _) => ffd_with_admission(pods, nodes, &ffd_weights),
+        _ if nodes.iter().any(|n| n.gpu_devices.is_some()) => {
+            consolidating_device_seed(pods, nodes)
+        }
+        _ => ffd_warmstart(pods, nodes, &ffd_weights),
+    }
+}
+
+/// The in-order walk, with or without its depth-1 repair, and a line that says which.
+fn walk_seed(order: &[usize], no_repair: bool, pods: &[Pod], nodes: &[Node]) -> Blueprint {
+    if no_repair {
+        eprintln!("Phase 1 seed: the in-order walk without repair (--no-repair)");
+        return admit_in_order_without_repair(pods, nodes, order);
+    }
+    eprintln!("Phase 1 seed: the in-order walk with depth-1 repair");
+    admit_in_order(pods, nodes, order)
+}
+
+/// Set a blueprint's fitness and scorecard.
+fn score(
+    blueprint: &mut Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[kuberina_solver::model::PodGroup],
+    weights: &FitnessWeights,
+) {
+    let (fitness, scorecard) = compute_fitness(blueprint, pods, nodes, groups, weights);
+    blueprint.fitness = fitness;
+    blueprint.scorecard = scorecard;
 }
 
 /// What the emitted blueprint is actually worth.
@@ -376,6 +551,7 @@ fn select_ga_config(num_pods: usize) -> GaConfig {
             early_stop_generations: 200,
             min_relative_improvement: 1e-4,
             random_seed: 42,
+            free_admission: false,
         }
     } else if num_pods > 100 {
         GaConfig {
@@ -431,8 +607,14 @@ fn print_phase0_summary(
     }
 }
 
-fn print_blueprint(best: &Blueprint, pods: &[Pod], nodes: &[Node], elapsed: f64, infeasible: bool) {
-    if infeasible {
+fn print_blueprint(
+    best: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    elapsed: f64,
+    written: BlueprintVerdict,
+) {
+    if !written.feasible {
         println!("\n═══ Rejected Assignment (NOT a blueprint) ═══");
     } else {
         println!("\n═══ Final Blueprint (Stowage Plan) ═══");
@@ -463,11 +645,14 @@ fn print_blueprint(best: &Blueprint, pods: &[Pod], nodes: &[Node], elapsed: f64,
         "    Topology Spread Penalty: {:.2}",
         best.scorecard.topology_spread_penalty
     );
+    if written.admission.is_some() {
+        print_admission_summary(best, pods, nodes);
+    }
     println!();
 
     let num_nodes = nodes.len();
     let mut node_pods: Vec<Vec<&str>> = vec![vec![]; num_nodes];
-    for (pod_idx, &node_idx) in best.assignment.iter().enumerate() {
+    for (pod_idx, node_idx) in placements(&best.assignment) {
         node_pods[node_idx].push(&pods[pod_idx].name);
     }
 
@@ -478,34 +663,28 @@ fn print_blueprint(best: &Blueprint, pods: &[Pod], nodes: &[Node], elapsed: f64,
     }
 
     // Export full solution to YAML
-    let mut yaml_out = String::new();
-    if infeasible {
-        // WHY: the file is written for inspection, not application. A reader who
-        // opens it without having seen the console output must still be told.
-        yaml_out.push_str(
-            "# INFEASIBLE — this assignment exceeds real node capacity.\n             # Written for inspection only. Do not apply. See the solver output.\n",
-        );
-    }
-    // WHY the header (ADR-0002): `kuberina-forge out` links this file against the
-    // manifests it came from. A bare map of names cannot say what it is, which
-    // version it speaks, or whether it was safe to apply.
-    yaml_out.push_str(&format!(
-        "apiVersion: {IR_API_VERSION}\nkind: {KIND_BLUEPRINT}\nmetadata:\n  feasible: {}\n  pods: {}\n  activeNodes: {}\n",
-        !infeasible,
-        pods.len(),
-        best.scorecard.active_nodes as usize,
-    ));
-    yaml_out.push_str("solution:\n");
-    for (pod_idx, &node_idx) in best.assignment.iter().enumerate() {
-        yaml_out.push_str(&format!(
-            "  {}/{}: {}\n",
-            pods[pod_idx].namespace, pods[pod_idx].name, nodes[node_idx].name,
-        ));
-    }
+    let yaml_out = render_blueprint_yaml(best, pods, nodes, written);
     if let Err(e) = std::fs::write("kuberina_solution.yaml", yaml_out) {
         eprintln!("Failed to export solution: {}", e);
     } else {
         println!("  (Full stowage plan exported to kuberina_solution.yaml)");
+    }
+}
+
+/// Pods declined and GPU allocation (placed GPU over cluster GPU), for admission runs.
+fn print_admission_summary(best: &Blueprint, pods: &[Pod], nodes: &[Node]) {
+    let declined = best.assignment.iter().filter(|&&n| n == UNPLACED).count();
+    let (placed_gpu, capacity_gpu) = gpu_allocation(&best.assignment, pods, nodes);
+    println!(
+        "    Unplaced Penalty: {:.0}",
+        best.scorecard.unplaced_penalty
+    );
+    println!("    Unplaced Pods: {declined} of {}", pods.len());
+    if capacity_gpu > 0.0 {
+        println!(
+            "    GPU Allocation: {placed_gpu:.2} of {capacity_gpu:.0} GPUs ({:.2}%)",
+            100.0 * placed_gpu / capacity_gpu
+        );
     }
 }
 
@@ -666,6 +845,7 @@ mod tests {
             taints: Vec::new(),
             zone: "us-east-1a".to_string(),
             rack: "rack-0".to_string(),
+            gpu_devices: None,
         }
     }
 
@@ -738,6 +918,7 @@ mod verdict_tests {
             taints: Vec::new(),
             zone: String::new(),
             rack: String::new(),
+            gpu_devices: None,
         }
     }
 
@@ -753,6 +934,8 @@ mod verdict_tests {
             group_name: String::new(),
             topology_spread: None,
             observed: None,
+            gpu_share: None,
+            arrival: None,
         }
     }
 

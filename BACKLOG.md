@@ -1,162 +1,185 @@
 # Kuberina Backlog
 
-Concrete, actionable tasks. Where [ROADMAP.md](ROADMAP.md) states *what capability
-Kuberina will gain and in which release*, this file states *what has to be edited to
-get there*. Every item names the files it touches and the condition under which it is
-done. Completed items leave this file and are described in
-[CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
+This file contains specific tasks that you can do. [ROADMAP.md](ROADMAP.md) tells *which
+capability Kuberina will get, and in which release*. This file tells *which files you
+must change to get there*. Each item gives the files that it changes and the condition at
+which it is complete. When an item is complete, remove it from this file. Then write it
+in [CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
 
-Items are grouped by the artifact they modify, and the groups are ordered by
-dependency. Per `AGENTS.md`, a task that adds capability descends from a ROADMAP item;
-a task that corrects an artifact which already exists (a wrong figure, a stale path, a
-dangling citation) enters here directly.
+The items are in groups by the artifact that they change. The sequence of the groups
+follows their dependencies. As `AGENTS.md` says, a task that adds a capability comes from
+a ROADMAP item. A task that corrects an artifact that exists comes here directly, for
+example an incorrect number, an old path, or a citation to a section that does not exist.
 
-**The white paper is last, and that ordering is a rule, not a preference.**
-`docs/references/PAPER.md` reports on the repository; it does not direct it. Every
-section above the paper must be settled before the paper section can be worked, because
-regenerating §6–§7 against a repository that is still moving means regenerating them
-twice. The Borg paper followed Borg by a decade for the same reason.
+**The white paper is the last item. This sequence is a rule.**
+`docs/references/PAPER.md` reports on the repository. It does not give directions to the
+repository. Complete each section above the paper before you work on the paper. If you
+write §6 and §7 again while the repository changes, you must write them two times. The
+Borg paper came ten years after Borg for the same reason.
 
 ---
 
-## Benchmark and testdata (`bench/`)
+## Benchmark and test data (`bench/`)
 
-### B-2 — Populate the benchmark with pod groups
+### B-2 — Add Pod groups to the benchmark
 
 **Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
 **ROADMAP:** Phase 1 (v0.3.0)
 
-`bench/gen_irina_testdata.py` contains no gang generation logic, and the MSC Irina
-workload carries zero pod groups. Every published result therefore runs with `|G| = 0`,
-which makes Gang Repair a no-op in every generation and leaves Forward Checking with no
-group capacity to look ahead for. PAPER §8.5 acknowledges this; nothing in the
-repository fails if the gang code regresses.
+The file `bench/gen_irina_testdata.py` has no logic that makes gangs. The MSC Irina
+workload has zero Pod groups. Thus, each published result runs with `|G| = 0`. Gang
+Repair then does nothing in each generation, and Forward Checking has no group capacity
+to examine. PAPER §8.5 says this. If the gang code has a regression, no part of the
+repository fails.
 
-The motivating example in §4.5 — a 64-GPU training job where aggregating 60 pods is
-worse than placing none — is precisely the scenario the benchmark omits.
+The example in §4.5 is a 64-GPU training job: placing 60 of its Pods is worse than
+placing none. The benchmark does not have this scenario.
 
-**Done when:** the generator emits large GPU training gangs sized near but under the
-available GPU units, medium gangs that fit on one node (to exercise co-location
-distinctly from spread), and at least one gang deliberately too large to place, so
-all-or-nothing rejection is observable. `inspector/inspector.py` verifies the
-all-or-nothing predicate independently, as it already does for capacity and selectors.
+**Done when:** The generator makes these gangs:
 
-Blocked by S-2: there is no IR syntax to express any of this yet.
+- Large GPU training gangs, with a size near the available GPU units but less.
+- Medium gangs that fit on one node. They test co-location separately from spread.
+- Minimum one gang that is too large to place. It makes the all-or-nothing rejection
+  visible.
+
+Also, `inspector/inspector.py` checks the all-or-nothing rule independently, as it does
+for capacity and selectors.
+
+S-2 blocks this item: the IR has no syntax for these gangs yet.
 
 ---
 
 ## Intermediate representation and Kalena interoperability
+
+### K-2 — Use the Kubernetes topology keys in topology spread
+
+**Found:** 2026-10-31, during the first tutorial, at commit `c15a04c`.
+
+The `kuberina-forge in` tool copies `topologyKey` without change. Thus, a Deployment
+that spreads by zone has `topologyKey: topology.kubernetes.io/zone` in the IR. The
+`compute_topology_spread_penalty` function (`solver/src/fitness.rs`) knows only `zone`
+and `rack`. It gives a score of zero to all other keys.
+
+On `forge/testdata/manifests`, the solver puts the two `trainer` replicas on `gpu-b` in
+zone `az-2`. It leaves `gpu-a` in zone `az-1` empty, but that node is eligible. It
+reports a topology spread penalty of 0.00. The declared `maxSkew` is 1, and the actual
+skew is 2. `docs/references/ir-v1.md` does not tell which keys are valid.
+`inspector/inspector.py` does not check spread.
+
+**Changes:** `docs/references/ir-v1.md` §3, `forge/internal/forgein/convert.go` or
+`solver/src/fitness.rs`, `inspector/inspector.py`.
+**Done when:** These conditions are true:
+
+- The IR specification lists the accepted keys.
+- The solver gives a score to a spread on `topology.kubernetes.io/zone` from a manifest,
+  against the node zones.
+- A regression test covers the `forge/testdata` case.
+- The inspector reports the skew of each spread group.
 
 ### K-1 — Optional `observed` usage block in the workload IR
 
 **Issue:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13) ·
 **ROADMAP:** Phase 1 (v0.3.0) for the schema, Phase 3 (v0.5.0) for the pairing
 
-PAPER §8.1 names "No Runtime Feedback Loop" as a limitation and asks operators to
-choose a re-planning trigger, including "event-driven (when utilization deviation
-exceeds a threshold)". Nothing in the IR can express observed usage, so neither the
-feedback nor the trigger has anywhere to land. `docs/DESIGN.md:469` lists the same idea
-as a future consideration.
+PAPER §8.1 names "No Runtime Feedback Loop" as a limitation. It asks operators to select
+a trigger for a new plan, for example "event-driven (when utilization deviation exceeds a
+threshold)". The IR cannot hold observed usage. Thus, the feedback and the trigger have
+no input. `docs/DESIGN.md:469` lists the same idea as a future topic.
 
-Add an optional `observed` block alongside `requests`, carrying a retention `window`,
-`p50`/`p95`/`p99`/`peak` vectors in the existing 8-dimensional `ResourceVector` shape,
-and `exceeded_request_fraction`. Absent, behavior is byte-identical to today.
+Add an optional `observed` block next to `requests`. It contains these fields:
 
-Kuberina must not consume telemetry directly or re-plan itself. The blueprint's value
-rests on being a reviewed artifact; a planner that silently regenerates from live
-metrics gives that up. The block is ingested from a file on the same terms as every
-other input.
+- A retention `window`.
+- The `p50`, `p95`, `p99`, and `peak` vectors, in the 8-dimensional `ResourceVector`
+  shape that exists.
+- `exceeded_request_fraction`.
 
-**Done when:** the parser round-trips the block, an absent block changes nothing, and
-`inspector/inspector.py` reports per-node request-versus-observed divergence alongside
-the existing utilization heatmap — which is what makes blueprint staleness visible in
-the tool operators already open.
+If the block is absent, the behavior is the same as before, to the byte.
 
-Selecting what to pack against (`--pack-against p95`) is deliberately **not** part of
-this item. Changing the packing input changes what the feasibility proof guarantees,
-and that decision waits for real data.
+Kuberina must not read telemetry directly. It must not plan again automatically. The
+value of the blueprint is that a team examines it. A planner that makes new plans from
+live metrics without notice loses that value. Kuberina reads the block from a file, as
+it reads all other input.
+
+**Done when:** These conditions are true:
+
+- The parser reads and writes the block without change.
+- An absent block changes nothing.
+- `inspector/inspector.py` reports, for each node, the difference between request and
+  observed usage. It shows this next to the utilization heatmap. Thus, operators can see
+  an old blueprint in the tool that they use already.
+
+This item does not include the selection of what to pack against (`--pack-against p95`).
+A change of the packing input changes what the feasibility proof guarantees. That
+decision waits for real data.
+
+---
+
+## Solver search quality (`solver/src/`)
+
+**ROADMAP:** Phase 1 (v0.3.0), *Search quality and termination* ·
+**Evidence:** `docs/references/sessions/2026-11-01-irina-with-affinity.md`
+
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| S-1 | Change affinity targets and spread groups to indices one time at load. Then evaluate only the part that a mutation changes. | `solver/src/model.rs`, `target_resolution.rs`, `fitness.rs` | — | The MSC Irina seed fitness and final fitness are the same as at `096177e`, to the last digit, in the two configurations. One call of `compute_fitness` takes less than 1 ms on the FFD seed. |
+
+S-1 gets its own GitHub issue and its own work session, after #24. It does not block
+#24. The Alibaba `openb_pod_list_default` trace has no affinity rule and no topology
+spread rule, and these two terms cause all of the measured fitness cost. On the Alibaba
+instance at `e5f520f`, the stranded-GPU term takes 0.787 ms and the device overflow
+check takes 0.765 ms of the 3.568 ms of one evaluation
+(`docs/references/sessions/2026-11-03-alibaba-scale-check.md`).
+
+---
+
+## Paper corrections (`docs/references/PAPER.md`)
+
+Do these items last, by the rule at the top of this file.
+
+| ID | Task | Issue | Done when |
+|---|---|---|---|
+| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) now that `PAPER.md` §6 reports the instance and results of `2026-11-01-irina-with-affinity.md` and `2026-11-08-ga-moves-within-capacity.md` | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
 
 ---
 
 ## Documentation (`README.md`, `docs/DESIGN.md`, component READMEs)
 
-### D-1 — Declare the `uv` prerequisite
-
-**Issue:** [#6](https://github.com/AlexanderSlokov/kuberina/issues/6)
-
-The README walkthrough runs three commands. The first two need Rust; `make
-inspector-run` needs `uv`, and nothing says so. It is the step that produces
-`kuberina_dashboard.html`, which the next line tells the reader to open, so a reader
-without `uv` fails at the payoff.
-
-**Done when:** a Prerequisites block precedes the walkthrough (Rust for `solver-*`;
-`uv` for `inspector-*`, `bench-*`, `research-*`; both for `full-pipeline`), each
-command is annotated with what it needs, and the README states that `inspector-*` and
-`bench-*` provision dependencies ad hoc via `uv run --with pyyaml` while `research-*`
-runs against the locked environment in `research/pyproject.toml`.
-
-### D-2 — Close the requests-versus-limits question
+### D-2 — Close the question of requests or limits
 
 **Issue:** [#10](https://github.com/AlexanderSlokov/kuberina/issues/10)
 
-`docs/DESIGN.md:357` still poses "Kuberina dùng requests hay limits để tính toán bin
-packing?" as open. The solver answered it: `parser.rs` reads `requests` and `limits`
-appears nowhere in the parser, the model, or any testdata file.
+`docs/DESIGN.md:357` still has this open question: "Kuberina dùng requests hay limits
+để tính toán bin packing?" The solver gives the answer. `parser.rs` reads `requests`.
+The parser, the model, and the test data files do not use `limits`.
 
-The decision is correct and should be recorded with its consequence. Packing against
-requests matches `kube-scheduler`'s own admission arithmetic, so a blueprint is
-feasible under exactly the conditions the cluster would accept. It also means the
-feasibility proof covers reserved capacity, not peak consumption — a node at 100% of
-requests can still be driven past capacity by Burstable pods bursting toward their
-limits. The paper's "zero constraint violations" reads as a stronger claim than a
-requests-based model supports.
+The decision is correct. Record it with its consequence:
 
-**Done when:** §5 states the decision, its rationale, and that consequence, and names
-`--headroom` as the mitigation for burst exposure. The flag is currently presented
-only as a Resource Canal / autoscaling feature; this is its second and more concrete
-role.
+- Packing against requests uses the same arithmetic as the admission of
+  `kube-scheduler`. Thus, a blueprint is feasible in the same conditions that the cluster
+  accepts.
+- The feasibility proof covers reserved capacity. It does not cover peak consumption.
+  Burstable Pods can use more than their requests, up to their limits. Thus, a node at
+  100% of requests can go above its capacity.
+- The claim of the paper, "zero constraint violations", seems stronger than a model
+  based on requests can support.
 
-**Follow-on, not required here:** if `limits` are ever ingested, the natural use is not
-to pack against them but to report per-node burst exposure — `Σ(limit − request)` over
-the pods placed on each node — which tells an operator which nodes are most exposed to
-runtime overcommit without changing the packing model.
+**Done when:** §5 gives the decision, the reason for it, and that consequence. §5 names
+`--headroom` as the mitigation for bursts. At this time, the documentation shows the flag
+only as a Resource Canal and autoscaling feature. This is its second and more specific
+function.
 
-### D-3 — Restate Core Features as what exists, and add Non-Goals
+**Follow-on, not necessary for this item:** If Kuberina reads `limits` one day, do not
+pack against them. Use them to report the burst exposure of each node:
+`Σ(limit − request)` over the Pods on the node. This tells an operator which nodes have
+the most runtime overcommit. The packing model does not change.
 
-**Issues:** [#14](https://github.com/AlexanderSlokov/kuberina/issues/14),
-[#7](https://github.com/AlexanderSlokov/kuberina/issues/7)
+### D-4 — Correct the citation to `Appendix C.1`
 
-Two claims in the README describe `kuberina-forge`, which is scheduled for v0.3.0 and
-does not exist:
-
-- "Auto-Inject Constraints" (`README.md:82`) promises `NodeSelector`, `PodAffinity`,
-  `PodAntiAffinity` and `Tolerations` written into an output YAML. The solver emits a
-  flat `namespace/pod: node` map. Affinity and toleration data flows *into* the solver
-  (`parser.rs:93-125`) and is consumed by the CSP and fitness layers; nothing is
-  written back out.
-- The workflow example (`README.md:61-70`) runs `kuberina plan → blueprint.yaml` and
-  ends in `kubectl apply -f blueprint-final.yaml`. `main.go` prints one line, and the
-  solver writes `kuberina_solution.yaml`, not `blueprint.yaml`. The current output
-  would be rejected as an unrecognized resource.
-
-The repository-layout table already labels `main.go` as a placeholder stub, so the two
-halves of the README disagree with each other.
-
-**Done when:** the feature is restated as constraint-aware placement over a
-pod-to-node assignment map with manifest rendering named as forge work; the workflow
-snippet is kept but labeled as the target UX with a pointer to what runs today; the
-artifact name is reconciled in both directions; and a Non-Goals section states that
-Kuberina is not a runtime scheduler, does not replace `kube-scheduler`, does not handle
-autoscaling, and does not yet render manifests. The `[Q-Claude]` note at `README.md:86`
-already proposes exactly this section.
-
-### D-4 — Resolve the dangling `Appendix C.1` citation
-
-`inspector/README.md:13` and `CHANGELOG.md:23` both cite "the Kalena interface contract
+`inspector/README.md:13` and `CHANGELOG.md:23` refer to "the Kalena interface contract
 (Appendix C.1)" in `PAPER.md`. The paper has ten numbered sections and no appendices.
 
-Under the proof-of-work rule the citation is wrong, not the paper. Either drop the
-reference or write the appendix — but the appendix can only be written once the Kalena
-contract exists, which is Phase 3 work.
+By the proof-of-work rule, the citation is incorrect, and the paper is correct. Remove
+the reference, or write the appendix. You can write the appendix only after the Kalena
+contract exists. That is Phase 3 work.
 
-**Done when:** the citation either points at a section that exists or is removed.
+**Done when:** The citation refers to a section that exists, or the citation is removed.

@@ -1,0 +1,133 @@
+{
+  "seed_dir": "seed45",
+  "cells": [
+    {
+      "load_percent": 60,
+      "wall_seconds": {
+        "kuberina_phase1": 31.146
+      },
+      "outcomes": {
+        "FGD": {
+          "pods_offered": 4956,
+          "pods_placed": 4956,
+          "pods_rejected": 0,
+          "active_nodes": 769,
+          "gpu_placed": 3726.73,
+          "stranded_gpu": 169.27
+        },
+        "BestFit": {
+          "pods_offered": 4956,
+          "pods_placed": 4956,
+          "pods_rejected": 0,
+          "active_nodes": 943,
+          "gpu_placed": 3726.73,
+          "stranded_gpu": 224.27
+        },
+        "kuberina_phase1": {
+          "pods_offered": 4956,
+          "pods_placed": 4956,
+          "pods_rejected": 0,
+          "active_nodes": 547,
+          "gpu_placed": 3726.73,
+          "stranded_gpu": 175.27
+        }
+      }
+    },
+    {
+      "load_percent": 70,
+      "wall_seconds": {
+        "kuberina_phase1": 46.844
+      },
+      "outcomes": {
+        "FGD": {
+          "pods_offered": 5832,
+          "pods_placed": 5832,
+          "pods_rejected": 0,
+          "active_nodes": 904,
+          "gpu_placed": 4348.39,
+          "stranded_gpu": 198.61
+        },
+        "BestFit": {
+          "pods_offered": 5832,
+          "pods_placed": 5832,
+          "pods_rejected": 0,
+          "active_nodes": 1026,
+          "gpu_placed": 4348.39,
+          "stranded_gpu": 259.61
+        },
+        "kuberina_phase1": {
+          "pods_offered": 5832,
+          "pods_placed": 5832,
+          "pods_rejected": 0,
+          "active_nodes": 663,
+          "gpu_placed": 4348.39,
+          "stranded_gpu": 291.61
+        }
+      }
+    },
+    {
+      "load_percent": 80,
+      "wall_seconds": {
+        "kuberina_phase1": 51.477
+      },
+      "outcomes": {
+        "FGD": {
+          "pods_offered": 6665,
+          "pods_placed": 6665,
+          "pods_rejected": 0,
+          "active_nodes": 1028,
+          "gpu_placed": 4963.98,
+          "stranded_gpu": 227.02
+        },
+        "BestFit": {
+          "pods_offered": 6665,
+          "pods_placed": 6665,
+          "pods_rejected": 0,
+          "active_nodes": 1108,
+          "gpu_placed": 4963.98,
+          "stranded_gpu": 296.02
+        },
+        "kuberina_phase1": {
+          "pods_offered": 6665,
+          "pods_placed": 6665,
+          "pods_rejected": 0,
+          "active_nodes": 760,
+          "gpu_placed": 4963.98,
+          "stranded_gpu": 293.02
+        }
+      }
+    },
+    {
+      "load_percent": 90,
+      "wall_seconds": {
+        "kuberina_phase1": 57.802
+      },
+      "outcomes": {
+        "FGD": {
+          "pods_offered": 7498,
+          "pods_placed": 7498,
+          "pods_rejected": 0,
+          "active_nodes": 1150,
+          "gpu_placed": 5590.51,
+          "stranded_gpu": 256.49
+        },
+        "BestFit": {
+          "pods_offered": 7498,
+          "pods_placed": 7498,
+          "pods_rejected": 0,
+          "active_nodes": 1190,
+          "gpu_placed": 5590.51,
+          "stranded_gpu": 330.49
+        },
+        "kuberina_phase1": {
+          "pods_offered": 7498,
+          "pods_placed": 7498,
+          "pods_rejected": 0,
+          "active_nodes": 1040,
+          "gpu_placed": 5590.51,
+          "stranded_gpu": 231.49
+        }
+      }
+    }
+  ]
+}

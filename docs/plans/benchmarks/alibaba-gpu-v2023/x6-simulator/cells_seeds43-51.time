@@ -1,0 +1,8 @@
+2026-11-27T23:11:00+07:00 seed=43 policy=05-BestFit 2649.53 s wall, 2555972 KB maxrss exit=0
+2026-11-27T23:11:00+07:00 seed=43 policy=06-FGD 2706.58 s wall, 3014464 KB maxrss exit=0
+2026-11-28T20:00:25+07:00 seed=44 policy=06-FGD 2710.33 s wall, 2908828 KB maxrss exit=0
+2026-11-28T20:00:25+07:00 seed=43 policy=01-Random 2837.14 s wall, 3352084 KB maxrss exit=0
+2026-11-28T20:45:36+07:00 seed=44 policy=05-BestFit 2738.13 s wall, 2543464 KB maxrss exit=0
+2026-11-28T20:47:43+07:00 seed=44 policy=01-Random 2953.98 s wall, 3406148 KB maxrss exit=0
+2026-11-28T21:31:15+07:00 seed=45 policy=06-FGD 2836.57 s wall, 3004172 KB maxrss exit=0
+2026-11-28T21:36:57+07:00 seed=45 policy=05-BestFit 2770.40 s wall, 2566332 KB maxrss exit=0
