@@ -4,75 +4,72 @@
 >
 > **Affiliation:** _Independent Researcher, Ho Chi Minh City, Vietnam_
 >
-> **Date:** _26th July 2026_
+> **Date:** _1st December 2026_
 
 ---
 
 ## Abstract
 
-The default Kubernetes scheduler (`kube-scheduler`) makes millisecond-latency placement decisions using a first-come, first-served heuristic optimized for homogeneous, stateless microservices. As clusters become increasingly heterogeneous — incorporating GPUs, TPUs, and memory-optimized nodes — this reactive approach produces severe resource fragmentation, with industry analyses consistently reporting 30–40% average CPU utilization across cloud environments. Existing solutions such as Volcano, Kueue, and Google Autopilot address scheduling fairness or vertical scaling but do not solve the underlying combinatorial packing problem offline. We present **Kuberina**, an offline, pre-deployment CLI engine that reformulates Kubernetes pod scheduling as a Multi-Dimensional Bin Packing Problem (MDBP) — drawing a structural isomorphism from the Container Stowage Planning Problem (CSPP) used by mega-vessel shipping lines. Kuberina employs a three-phase hybrid pipeline: (1) Vector Packing First-Fit Decreasing (FFD) warm-start, (2) Genetic Algorithm (GA) optimization with gang-aware repair, and (3) Constraint Satisfaction Problem (CSP) enforcement with Forward Checking — all integrated tightly rather than executed sequentially. On a synthetic benchmark modeled after the MSC Irina mega-vessel (620 nodes, 2,714 pods, 14,258 affinity constraints), Kuberina places 100% of pods with zero constraint violations across all eight resource dimensions, independently verified. Under full packing it consolidates onto 539 of 620 nodes (13.1% reduction, approximation ratio $\alpha = 1.53$); reserving 20% of every node for runtime bursts, it uses 615 of 620 with a fifth of the cluster left free ($\alpha = 1.39$), each ratio measured against an LP lower bound computed under the capacity model that run planned in. The binding dimension on this benchmark is disk write throughput rather than CPU, and the results are reported against it. Monte Carlo testing confirms the result is statistically significant ($p < 10^{-4}$). The output is a declarative YAML blueprint that can be reviewed, version-controlled, and applied via `kubectl` without touching the live cluster.
+The default Kubernetes scheduler (`kube-scheduler`) makes placement decisions in milliseconds on a first-come, first-served basis. On heterogeneous clusters with discrete GPUs, memory-optimized nodes, and high-throughput storage, online Pod-by-Pod placement causes severe multi-resource fragmentation. Existing extensions such as Volcano, Kueue, YuniKorn, and GKE Autopilot manage runtime queues or vertical scaling, but they do not solve the combinatorial packing problem before deployment.
+
+We present **Kuberina**, an offline pre-deployment planning system that models Kubernetes placement as a Multi-Dimensional Bin Packing Problem (MDBP) through a structural isomorphism with the maritime Container Stowage Planning Problem (CSPP). Kuberina separates cluster translation from mathematical optimization through a closed, versioned intermediate representation (**Kuberina IR v1**): `kuberina-forge` translates Kubernetes manifests into IR v1 and links verified blueprints back onto manifests via required `nodeAffinity`, while `kuberina-solver` executes a tightly coupled pipeline of (0) DaemonSet ballast pre-deduction, (1) scale-invariant First-Fit Decreasing (FFD) or device-aware Best-Fit Decreasing (BFD) initialization, and (2) Genetic Algorithm (GA) optimization with capacity-safe crossover, forward-checked mutations, and gang repair.
+
+We evaluate Kuberina on two benchmarks, with every blueprint checked independently by an external validator (`inspector/inspector.py`) that shares no code with the solver:
+
+1. **Synthetic 8-dimensional benchmark (MSC Irina: 620 nodes, 2,714 Pods, 29 declaration-level affinity and anti-affinity rules):** Kuberina places 100% of Pods with zero hard-constraint violations across all eight dimensions ($p < 10^{-4}$ against 10,000 selector-aware random trials). Under full packing (`disk_write` binding at 56.8%), it consolidates onto 540 of 620 nodes with early stopping ($\alpha = 1.53$ against LP lower bound 353, 964 soft affinity violations, 864.7 s) and 527 of 620 nodes with capacity-safe GA mutations (566 soft affinity violations, 2,727.0 s). With a 20% runtime reserve (`--headroom 20`), it uses 615 of 620 nodes ($\alpha = 1.39$ against reserved lower bound 441, 960 soft affinity violations, 1,097.1 s).
+2. **Production GPU trace (Alibaba `cluster-trace-gpu-v2023`: 1,213 GPU servers, 6,212 GPUs, fractional `gpuMilli` sharing):** Calibrated against Alibaba's Fragmentation Gradient Descent (FGD) simulator (0.00 percentage-point difference on seed 42), Kuberina is tested in two regimes without reading Pod arrival order. First, in **pre-deployment node consolidation** at 60%, 70%, 80%, and 90% GPU demand (`unplaced = 0` across seeds 42 to 45), Kuberina Phase 1 places 100% of Pods with zero violations in 31.4 to 58.0 s and frees **228.5, 237.0, 270.3, and 114.5 physical GPU servers** on average compared with online FGD. Second, under **130% GPU overload** across nine independent test seeds (43 to 51, with seed 42 isolated for calibration), online FGD places **95.40% ± 0.08%** of cluster GPUs, Kuberina Phase 1 offline BFD places **97.45% ± 0.12%** in **0.61 ± 0.24 s**, and Kuberina Phase 1 + GA places **99.28% ± 0.04%** (`6,167.50 / 6,212` GPUs) in **1,775.3 ± 83.3 s** (uncontended 8 vCPU), quantifying the hardware capacity that pre-deployment batch planning recovers above online scheduling.
 
 ---
 
 ## 1. Introduction
 
-The evolution of cloud-native infrastructure has positioned Kubernetes as the de facto standard for orchestrating distributed systems. However, as clusters grow increasingly heterogeneous — integrating specialized hardware such as NVIDIA A100 GPUs, TPUs, and memory-optimized nodes — the default scheduling mechanisms reveal deep limitations. The built-in `kube-scheduler` is designed for latency optimization: it makes dynamic, millisecond-scale placement decisions on a first-come, first-served basis whenever resource gaps appear [1]. While this approach suffices for homogeneous, stateless microservices, it fundamentally fails under the geometric complexity of diverse hardware topologies and advanced AI workloads. The consequence is severe resource fragmentation, with industry analyses consistently reporting that cloud environments operate at only 30–40% CPU utilization [1, 35].
+Kubernetes is the standard control plane for distributed cloud and AI workloads, yet its default scheduler (`kube-scheduler`) is built for low-latency online admission rather than global packing quality [1]. As Pods arrive one by one, `kube-scheduler` scores feasible nodes and binds each Pod immediately without knowing future arrivals or relocating placed Pods. On heterogeneous clusters that mix multi-GPU servers, fractional GPU-sharing inference Pods, memory-heavy analytics, and I/O-bound databases, greedy online decisions leave stranded capacity across dimensions [1, 22, 35, 41]. Even state-of-the-art online GPU schedulers such as Alibaba's Fragmentation Gradient Descent (FGD) [41] leave roughly 4.6% of GPUs unallocated under overload and spread workloads across hundreds of extra servers at moderate load because an online scheduler cannot see upcoming Pods or rearrange past placements.
 
-The root cause is temporal: `kube-scheduler` evaluates pods individually as they arrive in the queue. When it detects an available slot on any node, it binds the pod immediately. Although this first-fit heuristic is computationally trivial, it inevitably leads to spatial fragmentation over time. High-density workloads submitted later frequently find the cluster's aggregate resources shattered across partially-filled nodes, rendering them unschedulable despite sufficient total cluster capacity [1]. This fragmentation creates a dependency on cluster autoscalers to continuously provision new infrastructure, inflating cloud costs without proportional workload gains.
+To recover this lost capacity where workloads are deployed in planned releases (GitOps, batch waves, or environment rollouts), placement must move from **online single-Pod reaction** to **offline full-snapshot planning**. This shift mirrors maritime logistics — specifically the **Container Stowage Planning Problem (CSPP)** on mega-vessels [1, 13, 29]. Shipping lines do not load 24,000 containers onto a vessel in random gate-arrival order; shore-based optimizers compute a verified stowage blueprint before loading begins, accounting for container sizes, reefer power plugs, hazmat separation, ballast water, and block bookings [3, 6, 12].
 
-To address the limitations of dynamic runtime scheduling, a paradigm shift toward **offline static planning** is necessary. This shift draws a direct architectural lineage from the domain of maritime logistics — specifically, the Container Stowage Planning Problem (CSPP) employed by mega-vessel shipping lines [1]. Modern supercomputers optimize the physical placement of shipping containers on mega-vessels long before vessels arrive at port, evaluating millions of spatial scenarios [1]. By transforming Kubernetes scheduling from a dynamic, opaque process into a pre-deployment CLI engine grounded in mathematical optimization, organizations can solve the Multi-Dimensional Bin Packing Problem (MDBP) offline [1]. This approach produces declarative placement blueprints that completely separate the optimization mathematics from the live `kube-apiserver`, thereby eliminating resource fragmentation without interfering with the running cluster state.
+Kuberina brings this architecture to Kubernetes as a strictly offline command-line toolchain (ADR-0001). It never connects to `kube-apiserver`, runs no in-cluster controller loop, and never re-plans a cluster autonomously. Instead, it turns Kubernetes manifests into a reviewable, deterministic placement blueprint before `kubectl apply`.
 
 ### Contributions
 
-This paper makes the following contributions:
+This paper makes four contributions:
 
-1. **(Algorithmic)** A hybrid three-phase pipeline combining FFD warm-start, Genetic Algorithm optimization, and CSP Forward Checking for offline Kubernetes scheduling on heterogeneous clusters, inspired by maritime stowage planning.
-
-2. **(Practical)** A CLI tool that generates pre-deployment blueprints directly applicable via `kubectl apply`, requiring zero interaction with the live cluster — no controllers, no daemons, no API throttling risks.
-
-3. **(Methodological)** A demonstration that the structural isomorphism between container stowage planning and Kubernetes pod scheduling is both valid and productive: every constraint in the maritime domain maps 1:1 to a Kubernetes scheduling primitive, yielding a complete constraint taxonomy.
-
-4. **(Process)** A proposition that the value of offline scheduling optimization lies not only in solution quality, but in producing an **auditable, iterable artifact** — a blueprint computed through combinatorial optimization across thousands of evolutionary generations, with mathematical justification for every placement decision. This replaces scheduling decisions based on architect intuition that cannot be audited, reproduced, or challenged — analogous to how Git transformed code deployment into code review, and Terraform transformed infrastructure provisioning into reviewable plans.
+1. **(Architecture and Normative IR)** A decoupled offline CLI toolchain — `kuberina-forge` (Go), `kuberina-solver` (Rust), and `inspector` (Python) — linked by **Kuberina IR v1** (ADR-0002), a closed, unit-normalized schema supporting 8 resource dimensions, discrete per-device fractional GPUs (`gpuDevices`, `gpuMilli`), explicit Pod groups (`groups`), observed telemetry records (`observed`), and explicit feasibility exit codes.
+2. **(Hybrid Optimization Pipeline)** An integrated solver combining Phase 0 DaemonSet ballast deduction, Phase 1 scale-invariant FFD and device-aware consolidating/overload BFD initialization, and Phase 2 Genetic Algorithm optimization with capacity-safe uniform crossover, forward-checked mutations, CPU-blocker eviction swaps, and relative convergence stopping.
+3. **(Maritime Isomorphism)** A 1:1 structural mapping from maritime container stowage (ballast water, bay/slot hierarchy, hazmat segregation, block booking, and vessel trim) to Kubernetes scheduling primitives.
+4. **(Synthetic and Production Trace Validation)** Independent validation on both the 8-dimensional synthetic MSC Irina cluster (620 nodes, 2,714 Pods) and Alibaba's production `cluster-trace-gpu-v2023` benchmark (1,213 GPU servers, 6,212 GPUs, ~10,800 Pods per seed), measuring both active servers freed at 60%–90% load and GPU capacity recovered at 130% overload next to calibrated FGD baselines.
 
 ---
 
 ## 2. Related Work
 
-### 2.1. Kubernetes Scheduling Optimizers
+### 2.1. Dynamic Kubernetes Scheduling Extensions
 
-The Kubernetes ecosystem has produced several scheduling extensions that address specific limitations of `kube-scheduler`. **Volcano** [36] is a batch scheduling system designed for high-performance computing and AI workloads on Kubernetes, providing gang scheduling, fair-share queuing, and preemption policies. **Kueue** [39] manages job queuing with `WorkloadPriorityClass` and `ClusterQueue` abstractions, enforcing all-or-nothing admission semantics. **YuniKorn** [37] offers gang scheduling with hierarchical resource fairness for Spark-on-Kubernetes deployments. **Descheduler** reactively evicts and re-schedules pods to rebalance utilization, but operates post-hoc rather than proactively. **Trimaran** extends the scheduler with real-time load-aware scoring.
+Several systems extend Kubernetes scheduling at runtime. **Volcano** [36] and **YuniKorn** [37] add batch queues, gang scheduling, and fair-share policies for HPC and Spark/AI jobs. **Kueue** [39] enforces all-or-nothing job quota admission above `kube-scheduler`. **Descheduler** evicts Pods post-hoc when node utilization drifts, and **Trimaran** scores nodes from live load metrics.
 
-All of these tools operate **within the dynamic scheduling paradigm** — they improve scheduling decisions at runtime but remain fundamentally reactive. None of them solve the offline combinatorial optimization problem of finding a globally optimal placement before any pod is deployed. Kuberina occupies a complementary position: it computes the placement plan offline and exports it as a static blueprint, which the dynamic schedulers then execute.
+All of these systems remain **online or reactive**: they make decisions on live queues or evict running Pods after fragmentation has already occurred. Kuberina operates upstream at pre-deployment time, computing a static placement plan that standard Kubernetes primitives (`nodeAffinity`) enforce without custom in-cluster schedulers.
 
-### 2.2. Bin Packing and Cloud Resource Management
+### 2.2. Multi-Dimensional Bin Packing and GPU Cluster Schedulers
 
-The problem of placing workloads onto servers is a well-studied variant of the Multi-Dimensional Bin Packing Problem (MDBP), known to be NP-hard [Garey & Johnson, 1979]. **Google Borg** [Google, 2015] manages cluster resources at planet-scale using a combination of priority-based preemption and equivalence classes, but its scheduling logic is tightly coupled to Google's internal infrastructure. **Microsoft Tetris** applies multi-resource packing heuristics for VM placement in Azure, optimizing for utilization alignment across dimensions. **Alibaba Sigma** uses a two-level scheduling architecture to manage container placement across massive data centers. **SAGE** [20] proposes an optimization model for Kubernetes deployments but focuses on deployment configuration tuning rather than the combinatorial placement problem.
+Server packing is an instance of the NP-hard Multi-Dimensional Bin Packing Problem (MDBP). **Google Borg** manages planetary clusters through equivalence classes and preemption, **Microsoft Tetris** aligns multi-resource vectors online, and **SAGE** [20] tunes Kubernetes deployment configurations. For GPU-sharing clusters, **Weng et al. (FGD, USENIX ATC '23)** [41] showed that fractional GPU sharing (`gpuMilli < 1000`) and multi-resource bottlenecks leave substantial unallocated GPU capacity under Best-Fit, Dot-Product, Packing, and Clustering heuristics, and introduced Fragmentation Gradient Descent to minimize online fragmentation growth per arrival.
 
-These systems demonstrate the practical importance of bin packing in production environments. Kuberina extends this line of work by applying a maritime-inspired decomposition specifically designed for heterogeneous Kubernetes clusters with GPU constraints, gang scheduling requirements, and topology-aware affinity rules.
+Kuberina addresses the complementary offline question: when an operator plans a deployment snapshot in advance, how many fewer GPU servers are needed at sub-capacity load, and how much additional GPU capacity can multi-Pod combinatorial optimization unlock above the online FGD frontier?
 
-### 2.3. Maritime Stowage Planning
+### 2.3. Maritime Container Stowage Planning
 
-The Container Stowage Planning Problem (CSPP) is a well-established NP-hard combinatorial optimization problem in operations research [2, 29]. **Pacino et al.** [13, 17] developed fast generation methods using mixed-integer programming for master bay planning and constraint-based approaches for slot planning. **Avriel et al.** established foundational models considering vessel stability, stack weight limits, and port rotation sequences. **Delgado et al.** [6, 14] introduced accurate models incorporating ballast tank optimization for seaworthiness constraints. Recent work has applied genetic algorithms [11, 31, 32, 34], many-objective evolutionary algorithms (NSGA-III) [3], and deep reinforcement learning [2] to various formulations of the stowage problem.
+The Container Stowage Planning Problem (CSPP) is a classic NP-hard optimization problem in operations research [2, 29]. **Pacino et al.** [13, 17] decomposed stowage into Master Bay Planning (MIP) and Slot Planning (constraint programming). **Delgado et al.** [6, 14] modeled seaworthiness and ballast tanks, and subsequent work applied genetic algorithms [11, 31, 32, 34], NSGA-III [3], and reinforcement learning [2]. Kuberina adapts CSPP's ballast deduction, bay-to-slot hierarchy, and block-booking constraints directly to Kubernetes topology and resource structures (§3.1).
 
-The hierarchical decomposition of CSPP into Master Bay Plan and Slot Plan sub-problems [12] directly informs Kuberina's approach: workloads are first assigned to node pools (bays) and then packed into specific nodes (slots). The constraint taxonomy of maritime stowage — stability, segregation, destination grouping, reefer connectivity — provides a complete 1:1 mapping to Kubernetes scheduling primitives, as we demonstrate in Section 4.1.
+### 2.4. GKE Autopilot and the Resource Canal Effect
 
-### 2.4. Google Autopilot and the Resource Canal Effect
+Google Kubernetes Engine (GKE) Autopilot [23, 24] adjusts Pod vertical limits at runtime from historical telemetry and provisions new nodes elastically. Autopilot and Kuberina operate on orthogonal axes:
 
-Google Kubernetes Engine (GKE) Autopilot [23, 24] abstracts node management entirely, provisioning infrastructure dynamically and billing per-pod resource requests rather than per-VM. It employs historical metrics, exponentially-smoothed sliding windows, and reinforcement learning through the Vertical Pod Autoscaler (VPA) to automatically adjust resource allocations and resolve OOM failures [24].
-
-However, Autopilot and Kuberina solve fundamentally different problems along orthogonal axes:
-
-| Property | Google Autopilot (Time-Bounded) | Kuberina (Resource-Bounded) |
+| Property | Google Autopilot (Temporal) | Kuberina (Spatial) |
 |---|---|---|
-| **Operating domain** | Runtime | Pre-deployment |
-| **Reference frame** | Temporal axis | Spatial axis |
-| **Input data** | Historical consumption metrics | Static declarative requests/limits |
-| **Error handling** | Learn from failure in next cycle | Prune infeasible branches before deployment |
-| **Objective** | Track actual load, auto-adjust limits | Maximize pod packing within fixed node capacity |
+| **Operating time** | Runtime | Pre-deployment |
+| **Input** | Live consumption telemetry | Declarative `requests` (and optional offline `observed` percentiles) |
+| **Cluster model** | Elastic cloud node provisioning | Fixed physical inventory (for example on-prem or reserved GPU fleets) |
+| **Failure handling** | React and resize after OOM or throttling | Reject infeasible blueprints before deployment (`exit 1` or `exit 2`) |
 
-Autopilot assumes effectively infinite resources — if a container needs more, the control plane provisions new nodes. This assumption breaks for AI-intensive clusters requiring strictly bounded hardware such as NVIDIA L40S, A100, or T4 GPUs, where physical boundaries are absolute and cannot be abstracted away by software [22].
-
-We propose that the two systems are complementary. Kuberina establishes fixed physical boundaries (the "canal banks") using MDBP optimization, specifying exactly where workload archetypes reside. Dynamic scalers like Autopilot then operate within these boundaries, adjusting resource consumption based on real-time traffic (the "water level"). We term this symbiosis the **Resource Canal Effect**. When Autopilot operates within a Kuberina-defined canal, its reinforcement learning cost function no longer explores blindly — Kuberina has already eliminated the extremes of both overrun and underrun, allowing the RL algorithm to converge orders of magnitude faster [1].
+On bounded GPU fleets where new A100, V100, or T4 nodes cannot be provisioned on demand, Kuberina's `--headroom` reserve defines fixed spatial boundaries ("canal banks") on each node while leaving burst margin (for example 20%) for runtime traffic spikes and vertical autoscalers ("water level") — a pairing we call the **Resource Canal Effect**.
 
 ---
 
@@ -80,509 +77,277 @@ We propose that the two systems are complementary. Kuberina establishes fixed ph
 
 ### 3.1. Structural Isomorphism: Maritime Stowage and Kubernetes Scheduling
 
-The structural correspondence between stowage planning on mega-vessels such as the MSC Irina and workload scheduling on Kubernetes clusters is functionally **isomorphic**. Both environments represent physically bounded infrastructures in which multi-dimensional cargo must be packed tightly while satisfying a strict set of hard constraints (mandatory) and soft constraints (preferred) [1].
+Mega-vessels such as the *MSC Irina* class (24,300+ TEU [7, 8, 10]) and heterogeneous Kubernetes clusters solve the same structural problem: packing multi-dimensional items into heterogeneous compartments under hard physical limits and soft operational preferences [1, 3, 6, 12, 15].
 
-#### 3.1.1. The Scale of Mega-Vessel Stowage
-
-Modern mega-vessels such as the MSC Irina class carry over 24,300 Twenty-foot Equivalent Units (TEU) [7]. At full load, the containers placed end-to-end would stretch 147.5 km, equivalent to the volume of 322 Olympic swimming pools or the weight of 52 Eiffel Towers [8]. Without a standardized unit of measurement and a robust mathematical foundation, unifying these variables into a single stowage plan would be intractable [10].
-
-#### 3.1.2. Physical Dynamics: Stability, Shear Forces, and Bending Moments
-
-Stowage plans are governed by two frequently conflicting objectives: ensuring vessel stability and minimizing unnecessary container relocations (restows) [3]. Stability is defined by hydrostatic principles — particularly the initial metacentric height (GM) — computed from the vessel's heel angle, draft, and trim [3]. Total weight and buoyancy must be distributed precisely to prevent transverse bending moments (torsion) and longitudinal shear forces from endangering the hull [6]. To correct unavoidable load imbalances, engineers use ballast tanks distributed along the hull, pumping water in or out to modify displacement and the longitudinal center of gravity (LCG) [6]. This establishes a baseline weight before any cargo is loaded — a principle that maps directly to cloud computing (see DaemonSet pre-deduction in Section 3.2).
-
-#### 3.1.3. Cargo Classification and Segregation Regulations
-
-Beyond structural stability, the stowage engine must compute positions based on container-specific classifications. Standard containers share space with flat-rack containers (ISO type 1B) for oversized equipment and tank containers (ISO type 1T) for pressurized liquids and gases [15]. Reefer containers require specific slots equipped with electrical grid connections, while hazardous materials (hazmat) must be physically segregated according to strict safety regulations [1].
-
-#### 3.1.4. Hierarchical Decomposition
-
-Because simultaneously optimizing 24,000+ individual units is computationally intractable, maritime researchers decompose the CSPP into two hierarchical phases [3, 12]. The first phase — the **Master Bay Plan Problem** — distributes container groups at a macroscopic level into specific longitudinal sections (bays). The second phase — the **Slot Plan Problem** — assigns individual containers to precise grid coordinates within those bays [12]. This decomposition mirrors Kubernetes scheduling: workloads are first assigned to node pools before being scheduled onto specific CPU sockets within a node.
-
-#### 3.1.5. Constraint Mapping Table
-
-The following table establishes the complete 1:1 constraint mapping that structures Kuberina's pre-deployment scheduling engine:
-
-| Maritime Stowage Context | Kubernetes Scheduling Context | Mathematical Technique |
+| Maritime Stowage Context | Kubernetes Scheduling Context | Kuberina Mechanism |
 |:---|:---|:---|
-| **Container Dimensions** (20ft, 40ft, High-Cube) | **Resource Requests/Limits** (CPU, RAM, GPU, VRAM) | Multi-Dimensional Bin Packing (MDBP) |
-| **Reefer Containers** (require powered slots) | **AI Compute Workloads** (require NVIDIA A100, T4 GPUs) | CSP Hard Constraints (NodeSelector, NodeAffinity) |
-| **Hazmat Segregation** | **Pod Anti-Affinity / Taints & Tolerations** | Conflict Graph & Graph Coloring |
-| **Destination Port Grouping** (LIFO rotation) | **Pod Affinity / Network Topology** (service co-location) | Fitness Function for Soft Constraints |
-| **Vessel Trim & Stability** (GM height, weight balance) | **Resource Utilization Balancing** (even node loading) | Variance Minimization |
-| **Block Booking / Slot Charter** | **Gang Scheduling** (distributed AI training) | Coupled Variables in CSP, Forward Checking |
-| **Lashing & Securing** (storm safety) | **QoS Classes** (Guaranteed vs. Burstable) | Knapsack Problem with Strict Capacity Bounds |
-| **Hatch Covers** (under-deck / on-deck separation) | **Topology Spread Constraints / Availability Zones** | Distribution Constraints (min/max per zone) |
-| **Ballast Water** | **DaemonSets** (core system pods: CNI, CSI, kube-proxy) | Fixed Variables in ILP |
-| **Costly Restows** | **Pod Preemption & Eviction** | Heavy Penalty Functions in Fitness Evaluation |
-| **BAPLIE / Final Stowage Plan** | **Pre-deployment Blueprint** (Kuberina output YAML) | Final State Matrix (GA output) |
+| **Container Dimensions & Weight** | **8D Resource Requests** (CPU, RAM, GPU, storage, disk R/W, net in/out) | Multi-Dimensional Bin Packing (`ResourceVector`) |
+| **Multi-Plug Reefer Slots** | **Discrete Fractional GPUs** (`gpuDevices`, `gpuMilli`) | Per-device capacity verification (`gpu_devices.rs`) |
+| **Reefer / Specialized Bays** | **Hardware Labels & Taints** (`nodeSelector`, `tolerations`) | Hard CSP pre-screening (`csp.rs`) |
+| **Ballast Water** | **DaemonSets** (CNI, CSI, monitoring) | Phase 0 capacity pre-deduction (`phase0.rs`) |
+| **Hazmat Segregation** | **Pod Anti-Affinity** | Soft pair-collision count (`fitness.rs`) |
+| **Destination Port Grouping** | **Pod Affinity** | Soft co-location rule check (`fitness.rs`) |
+| **Hatch Covers / Longitudinal Bays** | **Availability Zones & Racks** (`topologySpread`) | Domain skew penalty (`fitness.rs`) |
+| **Vessel Trim & Stability (GM)** | **Balanced Node Loading** | Active-node CPU utilization variance |
+| **Block Booking / Slot Charter** | **Gang Scheduling** (`groups`: `min_members`, `colocate`) | Coupled CSP forward checking & Gang Repair |
+| **Storm Sea-Margin** | **Runtime Burst Headroom** (`--headroom`) | Dual reserved vs. hardware capacity model |
+| **BAPLIE Stowage File** | **IR v1 Blueprint YAML** (`kuberina_solution.yaml`) | Verified output linked by `kuberina-forge out` |
 
-### 3.2. Formal Definition
+### 3.2. Formal Model
 
-#### Notation
+#### Sets and Parameters
 
 | Symbol | Definition |
 |---|---|
-| $\mathcal{N} = \{n_1, \ldots, n_m\}$ | Set of nodes in the cluster |
-| $\mathcal{P} = \{p_1, \ldots, p_k\}$ | Set of pods to schedule (excluding DaemonSet pods) |
-| $\mathcal{R} = \{\text{CPU}, \text{RAM}, \text{GPU}, \ldots\}$ | Set of resource dimensions |
-| $\mathcal{G} = \{G_1, \ldots, G_q\}$ | Set of pod groups (gangs) |
-| $\mathcal{D} = \{d_1, \ldots, d_h\}$ | Set of DaemonSets |
-| $x_{ij} \in \{0, 1\}$ | Decision variable: 1 if pod $p_i$ is assigned to node $n_j$ |
-| $y_j \in \{0, 1\}$ | 1 if node $n_j$ has at least one pod assigned |
-| $\text{req}_i^r$ | Resource request of pod $p_i$ for resource $r \in \mathcal{R}$ |
-| $C_j^r$ | Allocatable capacity of node $n_j$ for resource $r$, **after DaemonSet pre-deduction** |
-| $U_j^r$ | Utilization of node $n_j$ for resource $r$: $U_j^r = \sum_{i} x_{ij} \cdot \text{req}_i^r / C_j^r$ |
+| $\mathcal{N} = \{n_1, \ldots, n_m\}$ | Cluster nodes |
+| $\mathcal{P} = \{p_1, \ldots, p_k\}$ | Unrolled Pods to place (after replica expansion, excluding DaemonSets) |
+| $\mathcal{R}$ | Eight resource dimensions: $\{\text{cpu}, \text{ram}, \text{gpu}, \text{storage}, \text{disk\_read}, \text{disk\_write}, \text{net\_in}, \text{net\_out}\}$ |
+| $\mathcal{G} = \{G_1, \ldots, G_q\}$ | Explicit or inline Pod groups (gangs), each with `min_members` and `colocate` |
+| $\mathcal{D} = \{d_1, \ldots, d_h\}$ | DaemonSets subtracted in Phase 0 |
+| $\text{req}_i^r$ | Declared request of Pod $p_i$ on dimension $r \in \mathcal{R}$ |
+| $C_j^r$ | Net allocatable capacity of node $n_j$ on dimension $r$ after Phase 0 DaemonSet deduction (unconstrained dimensions default to $+\infty$) |
+| $D_j \in \mathbb{N}$ | Optional discrete GPU device count (`gpuDevices`) on node $n_j$, each device holding $1{,}000$ milli-GPU |
+| $(g_i, \mu_i)$ | Device count $g_i = \text{req}_i^{\text{gpu}}$ and per-device share $\mu_i \in (0, 1000]$ (`gpuMilli`) of Pod $p_i$ |
 
-#### Phase 0: DaemonSet Pre-deduction (Ballast Water Analogy)
+Kuberina packs against Kubernetes `requests` rather than `limits`. Packing against `requests` matches the admission arithmetic of `kube-scheduler`, so every feasible blueprint is accepted by the cluster. Because burstable Pods can consume above their requests up to their limits at runtime, operators use `--headroom` to hold back burst margin on every node.
 
-DaemonSets are not decision variables — they are the ship's own systems (ballast, monitoring, communications), pre-deducted before optimization begins:
+#### Phase 0: DaemonSet Pre-deduction
+
+For each node $n_j$ and constrained dimension $r \in \mathcal{R}$:
 
 $$C_j^r = C_{j,\text{raw}}^r - \sum_{d \in \mathcal{D}} \mathbb{1}[\text{eligible}(d, n_j)] \cdot \text{res}_d^r$$
 
-where $\mathbb{1}[\text{eligible}(d, n_j)]$ is 1 if DaemonSet $d$ runs on node $n_j$ (based on `nodeSelector` and tolerations). After this step, $\mathcal{P}$ and $C_j^r$ are the only inputs to the optimizer. This guarantees that the optimization space represents only the net allocatable resources, preventing phantom capacity overflow at the end of the algorithmic process.
+DaemonSet GPU requests reduce $C_j^{\text{gpu}}$ without consuming discrete `gpuDevices` slots (IR v1 §2). When `--headroom h` is given ($h \in [0, 100)$), the optimizer plans against reserved capacities $\tilde{C}_j^r = (1 - h/100) C_j^r$, while final hardware feasibility and utilization reporting are evaluated against real net capacities $C_j^r$.
 
-#### Decision Variables (Chromosome Encoding)
+#### Decision Variables and Admission Modes
 
-Each solution (blueprint) is encoded as a pod-level assignment vector:
+Each chromosome is a Pod-level vector $\mathbf{s} = [s_1, \ldots, s_k]$ where $s_i \in \{0, \ldots, m-1\}$ names the assigned node, or $s_i = \text{UNPLACED}$ when admission control is enabled:
 
-$$\mathbf{s} = [x_1, x_2, \ldots, x_k] \quad \text{where } x_i \in \{1, \ldots, m\} \text{ is the node index for pod } p_i$$
+- **Default deployment mode (no `--admission`):** Every Pod must be placed ($s_i \neq \text{UNPLACED}$ for all $i$). `kuberina-forge out` accepts only blueprints in this mode with `feasible: true`.
+- **Benchmark admission modes (`--admission free` or `--admission in-order`):** Used when workload demand exceeds 100% of cluster capacity. `free` selects any feasible subset of Pods without reading arrival order; `in-order` enforces the online rule that no unplaced Pod could fit in place of a later-arriving placed Pod.
 
-Gang pods are **not** aggregated into macro-blocks. Each pod in a gang remains an individual decision variable (coupled variable in CSP), because each pod independently consumes resources on its assigned node.
+#### Hard Constraints
 
-#### Objective Function (Single-Objective, Weighted Sum)
+1. **8D Vector Capacity:** For every node $n_j$ and dimension $r \in \mathcal{R}$, $\sum_{i: s_i = j} \text{req}_i^r \le C_j^r$.
+2. **Per-Device Fractional GPU Packing (`gpuDevices`):** On any node $n_j$ declaring $D_j$ devices, there must exist a mapping of each placed GPU Pod's $g_i$ requested devices to distinct physical devices on $n_j$ such that the sum of $\mu_i$ on each device does not exceed $1{,}000$ milli-GPU. For example, a node with $D_j = 8$ devices each 60% used ($3.2$ GPUs free in aggregate) cannot host a Pod requesting $\mu_i = 500$ milli-GPU.
+3. **NodeSelector and Taints:** $s_i = j \implies \text{Selector}(p_i) \subseteq \text{Labels}(n_j) \land \text{Taints}(n_j) \subseteq \text{Tolerations}(p_i)$.
+4. **Gang Admission and Co-location:** Each group $G \in \mathcal{G}$ must place at least `min_members` Pods (or zero), and when `colocate = true`, all placed members must share one node.
 
-$$\min F(\mathbf{s}) = w_1 \cdot f_{\text{nodes}}(\mathbf{s}) + w_2 \cdot f_{\text{frag}}(\mathbf{s}) + w_3 \cdot f_{\text{affinity}}(\mathbf{s}) + w_4 \cdot f_{\text{var}}(\mathbf{s}) + \Phi(\mathbf{s})$$
+#### Objective Function
 
-where:
+To allow evolutionary navigation away from infeasible states without creating flat $+\infty$ plateaus, the solver minimizes a scalarized objective (`solver/src/fitness.rs`):
 
-| Component | Formula | Maritime Analogy |
-|---|---|---|
-| $f_{\text{nodes}}$ | $\sum_{j=1}^{m} y_j$ (number of active nodes) | Minimize number of bays used |
-| $f_{\text{frag}}$ | $\sum_{j: y_j=1} \sum_{r} \max(0, C_j^r - \sum_i x_{ij} \cdot \text{req}_i^r)$ (wasted capacity) | Minimize empty slots in used bays |
-| $f_{\text{affinity}}$ | Number of soft affinity/anti-affinity rule violations | Destination port grouping violations |
-| $f_{\text{var}}$ | $\text{Var}(\{U_j^r : y_j = 1\})$ (utilization variance across active nodes) | Vessel trim & stability |
-| $\Phi(\mathbf{s})$ | Hard constraint penalty: $+\infty$ if any hard constraint violated | Immediate rejection of illegal stowage |
+$$\min F(\mathbf{s}) = \Phi_{\text{hard}}(\mathbf{s}) + w_{\text{node}} f_{\text{nodes}}(\mathbf{s}) + w_{\text{frag}} f_{\text{frag}}(\mathbf{s}) + w_{\text{aff}} f_{\text{aff}}(\mathbf{s}) + w_{\text{var}} f_{\text{var}}(\mathbf{s}) + w_{\text{spread}} f_{\text{spread}}(\mathbf{s}) + f_{\text{unplaced}}(\mathbf{s})$$
 
-Unlike a pure bin packing formulation that only minimizes the number of bins used, this maritime-inherited model evaluates overall fitness across multiple competing objectives via a weighted sum.
+with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 2$, and $w_{\text{spread}} = 3$:
 
-#### Hard Constraints (CSP — must not violate)
-
-1. **Capacity**: No node exceeds allocatable resources on any dimension.
-
-$$\forall j, \forall r \in \mathcal{R}: \quad \sum_{i=1}^{k} x_{ij} \cdot \text{req}_i^r \le C_j^r$$
-
-2. **Assignment**: Every pod is assigned to exactly one node.
-
-$$\forall i: \quad \sum_{j=1}^{m} x_{ij} = 1$$
-
-3. **Taint/Toleration**: A pod can only be placed on a tainted node if it has the matching toleration.
-
-$$\forall i, j: \quad x_{ij} = 1 \implies \text{Taints}(n_j) \subseteq \text{Tolerations}(p_i)$$
-
-4. **NodeSelector / NodeAffinity (required)**: A pod can only be placed on nodes matching its selector.
-
-$$\forall i, j: \quad x_{ij} = 1 \implies \text{Labels}(n_j) \supseteq \text{Selector}(p_i)$$
-
-5. **Gang All-or-Nothing (Block Booking)**: For each pod group $G_q = \{p_{q_1}, \ldots, p_{q_t}\}$, either all pods are feasibly placed, or none.
-
-$$\forall G_q \in \mathcal{G}: \quad \sum_{i \in G_q} \mathbb{1}[\text{feasible}(p_i)] = |G_q| \quad \text{or} \quad 0$$
-
-This is a coupled constraint — each $x_{q_l, j}$ is a separate decision variable, but the group constraint binds them. The maritime analogy is Block Booking: individual containers with a commercial all-or-nothing commitment, where each container still has its own weight, type, and stability impact.
-
-#### Soft Constraints (Fitness — optimize but don't reject)
-
-1. **Pod Affinity (preferred)**: Reward co-locating communicating pods on same node/zone.
-2. **Pod Anti-Affinity (preferred)**: Penalize co-locating conflicting pods.
-3. **Topology Spread**: Penalize uneven distribution across zones/racks.
-4. **Utilization Balance**: Minimize variance of utilization across active nodes (vessel stability analogy).
-
-#### Complexity
-
-The problem is a Multi-Dimensional Bin Packing Problem (MDBP), known to be **NP-hard** (Garey & Johnson, 1979). The search space is:
-
-$$|\mathcal{S}| = m^k$$
-
-For a medium cluster ($m = 100$, $k = 500$): $|\mathcal{S}| = 10^{1000}$ — brute-force enumeration is infeasible. This motivates the hybrid FFD (warm-start) + GA (heuristic optimization) + CSP (constraint enforcement) approach.
+- **$f_{\text{nodes}}$:** Count of active nodes ($y_j = 1$).
+- **$f_{\text{frag}}$:** Sum of unused constrained capacity on active nodes across $\mathcal{R}$, **plus stranded GPU capacity** (`gpu_stranding.rs`) on partially used discrete GPU devices ($0 < \text{free}_{\text{dev}} < 1{,}000$ milli-GPU), which penalizes splitting fractional GPU Pods across separate cards.
+- **$f_{\text{aff}}$:** Unmet declaration-level or Pod-level `affinity` entries (none of the named targets shares the node) plus distinct co-located `antiAffinity` Pod pairs, following Kubernetes node-domain semantics (`ir-v1.md` §3.1.1).
+- **$f_{\text{var}}$:** Sample variance of CPU utilization across active nodes.
+- **$f_{\text{spread}}$:** Sum of $\max(0, \text{skew} - \text{maxSkew})$ across `zone` and `rack` domains.
+- **$f_{\text{unplaced}}$ (`unplaced_term.rs`):** Zero without `--admission`. Under admission, each declined Pod pays $W_{\text{pod}} + W_{\text{gpu}} \cdot \text{req}_i^{\text{gpu}}$, where $W_{\text{pod}} = 2(w_{\text{node}} + w_{\text{frag}} C_{\max})$ ensures placing any Pod beats emptying any node, and whenever any Pod requests GPU ($\text{req}_i^{\text{gpu}} > 0$), $W_{\text{gpu}} = 32{,}000 \cdot W_{\text{pod}}$ so that even $0.001$ GPU ($1$ milli-GPU) strictly dominates zero-GPU Pod count.
+- **$\Phi_{\text{hard}}$:** Continuous penalty (`1,000,000` base plus scaled overflow/selector/gang penalties, plus the full-workload unplaced charge under admission so a capacity breach never trades off against placed GPUs). Regardless of $F(\mathbf{s})$, final CLI classification (`Verdict`) rejects any plan with non-zero hard violations (`exit 1` hardware breach, `exit 2` headroom reserve breach, `exit 0` feasible).
 
 ---
 
-## 4. Proposed Method
+## 4. Architecture and Optimization Pipeline
 
-### 4.1. System Overview: Offline CLI Engine Architecture
+### 4.1. Three-Component Toolchain and Kuberina IR v1
 
-To implement maritime stowage heuristics in a cloud environment, the scheduling mechanism must be surgically decoupled from the live cluster. The system design requires a CLI tool that functions as an independent algorithmic architect — a simulation engine producing static pre-deployment scheduling blueprints [1].
+Kuberina is split into three language-specialized components connected by Kuberina IR v1 (`docs/references/ir-v1.md`):
 
-**Zero-Touch Interference.** The defining characteristic of this engine is absolute separation from the `kube-apiserver`. The CLI operates entirely offline, typically integrated within a CI/CD pipeline or executed locally on an engineer's workstation [1]. Because it does not run as a controller or daemon inside the live cluster, it eliminates all risks of consuming precious control plane resources, causing API throttling, or triggering infinite race conditions during scheduling [1].
+1. **`kuberina-forge` (Go):** The only component that parses Kubernetes API objects. `kuberina-forge in` reads raw manifests from files, directories, or `stdin` (`helm template ./chart | kuberina-forge in -`), sums container and init-container requests as `kubelet` does, converts Kubernetes quantities (`2Ti`, `16000m`), resolves `matchLabels` selectors to `namespace/name` targets, and emits `Infrastructure` and `Workloads` IR v1 documents. After solving, `kuberina-forge out` verifies blueprint metadata and injects a required `nodeAffinity` rule into the original YAML trees while preserving images, probes, environment variables, and comments intact.
+2. **`kuberina-solver` (Rust):** Reads closed IR v1 YAML (`#[serde(deny_unknown_fields)]`, rejecting unknown or legacy flat keys at parse time), runs Phase 0–2 optimization, classifies the solution against real and reserved capacities, and writes a `Blueprint` document.
+3. **`inspector` (Python):** An independent validator and HTML heatmap generator that re-reads `Infrastructure`, `Workloads`, and `Blueprint` from scratch without sharing solver code, verifying all 8 resource dimensions, exact backtracking per-device GPU feasibility, selectors, affinity counts, and admission rules.
 
-**Input.** The engine accepts two declarative YAML configuration files: (1) an infrastructure specification describing nodes, their resource capacities, labels, taints, and DaemonSet definitions; and (2) a workload specification describing pods, their resource requests, node selectors, affinity rules, and gang group memberships.
+### 4.2. Phase 1: Scale-Invariant FFD and Device-Aware BFD
 
-**Output.** The engine produces a YAML blueprint mapping each pod to a specific node — a declarative artifact that can be version-controlled, code-reviewed, and applied via `kubectl apply`.
+On general multi-dimensional clusters without discrete `gpuDevices` (such as MSC Irina), `phase1_ffd.rs` computes a scale-invariant synthetic volume for each Pod:
 
-### 4.2. Phase 1: Initialization via Vector Packing First-Fit Decreasing (FFD)
+$$V_i = \sum_{r \in \mathcal{R},\, \max_j C_j^r < \infty} w_r \cdot \frac{\text{req}_i^r}{\max_j C_j^r}$$
 
-**Motivation.** A purely random initialization for the Genetic Algorithm in a highly constrained space (such as heterogeneous Kubernetes scheduling) results in an initial population composed almost entirely of infeasible solutions that violate capacity constraints. Correcting these violations takes the GA an exorbitant number of generations.
+Normalizing each dimension by the largest node capacity $\max_j C_j^r$ prevents native unit magnitudes (MB/s vs. cores vs. GiB) from distorting Pod ordering. Pods are sorted in descending order of $V_i$ (gangs first, checked by CSP forward checking `can_place_gang`) and placed by First-Fit Decreasing.
 
-**The FFD Warm-Start.** We apply a greedy First-Fit Decreasing algorithm to generate a set of *feasible* initial blueprints. On the benchmark of §6, the seed accounts for essentially all of the final solution quality (§7.1, §7.2); the GA refines it rather than discovering it.
+On heterogeneous GPU clusters declaring `gpuDevices` (`device_bfd.rs`), CPU-only Pods can otherwise land on GPU nodes first and exhaust host CPU while leaving GPUs idle, and heterogeneous node ratios (for example 8-GPU nodes with 12 CPU/GPU alongside 2-GPU nodes with 32–52 CPU/GPU) require best-fit matching rather than first-fit:
 
-1. **Synthetic Volume Calculation.** We calculate a scalar weight $V_i$ for each pod as a weighted sum of the *capacity share* it consumes in each of the eight dimensions:
-   $$V_i = \sum_{r \in R} w_r \cdot \frac{\text{req}_i^r}{\max_j C_j^r}$$
-   where $\max_j C_j^r$ is the largest allocatable value of dimension $r$ across the cluster, and $w_r$ are tunable priority weights. Dimensions whose capacity is unconstrained contribute nothing.
+- **Consolidating Device BFD (default mode, `unplaced = 0`):** Nodes are ordered by descending `(gpu, cpu, ram)` capacity, and Pods are ordered with multi-GPU Pods (`devices > 1`) first and then by descending multi-resource scarcity $\text{share}(\text{cpu}) + \text{share}(\text{ram}) + 2\,\text{share}(\text{gpu})$. The solver binary-searches the smallest prefix $K \in [1, m]$ of nodes that packs 100% of Pods feasibly, scoring candidate nodes within the prefix by normalized dot-product alignment (plus an active-node bonus of $0.05$) minus half the added device stranding.
+- **Overload Device BFD (`--admission free`, without reading `arrival`):** GPU Pods are sorted ahead of CPU-only Pods and placed onto the feasible node and device leaving the tightest post-placement `(device residual milli-GPU, node residual CPU)`. This packs low-CPU whole-GPU Pods onto 8-GPU servers while preserving high-CPU-per-GPU 2-GPU servers for shared fractional-GPU Pods in under one second.
 
-   The normalization is load-bearing, not cosmetic. Summing native units — cores, GiB, MB/s — makes $V_i$ a function of which units a dimension happens to be measured in, so the weights end up compensating for unit magnitude instead of expressing priority. Because pod resources are multi-dimensional (RAM cannot compensate for CPU), a simple size-based sort is insufficient; the capacity share unifies dimensions into a single comparable, scale-invariant metric.
+### 4.3. Phase 2: Capacity-Safe Genetic Algorithm
 
-2. **Decreasing Sort.** Pods are sorted in descending order of $V_i$. Maritime analogy: stow the heaviest and largest containers first.
+Starting from the Phase 1 seed (with `population_size = 1024`, `tournament_size = 5`, `max_generations = 1000` for workloads $> 500$ Pods), Phase 2 evolves the population in parallel across CPU threads using deterministic per-individual RNG streams seeded from `StdRng::seed_from_u64(42)`:
 
-3. **First-Fit Placement.** The algorithm iterates through the sorted pods and places each pod into the first node that has sufficient residual capacity across all dimensions.
-
-This fast $O(k \log k + k \cdot m)$ heuristic produces the seed population for the GA, ensuring that subsequent evolutionary steps start from physically valid chromosomes.
-
-### 4.3. Phase 2: Optimization via Genetic Algorithm (GA)
-
-The GA optimizes the soft constraints (affinity, resource balancing, fragmentation) using the FFD output as its starting point.
-
-1. **Population & Parallelism.** The population size scales with the problem size (e.g., $|Pop| = 512$ for a medium cluster of 100 nodes and 500 pods). Because fitness evaluation for each individual is completely independent, we implement an embarrassingly parallel evaluation model using Rust threads, achieving evaluation times of under 10 milliseconds per generation on a modern multi-core CPU.
-
-2. **Selection.** We use Tournament Selection with tournament size $k_{\text{tour}} = 3$ to maintain high selection pressure while preserving diversity.
-
-3. **Crossover with Gang Repair.** We apply Uniform Crossover. However, standard crossover can break the feasibility of gang scheduling (Block Booking). If a crossover operation splits a gang (e.g., pods 1–4 inherit from parent A, pods 5–8 inherit from parent B) and violates a node's capacity, a **Gang Repair Mechanism** is triggered: the algorithm rolls back the entire gang's assignment to match the parent that yielded a feasible placement for that gang.
-
-4. **Mutation with Forward Checking.** Mutation is parameterized by the *expected number of pod relocations per child*, $\mu$, from which the per-gene rate is derived as $p_m = \min(1, \mu / k)$. Expressing it this way keeps the operator's behavior stable as $k$ grows: a fixed per-gene rate that produces a local move on a 50-pod chromosome randomizes a 2,714-pod chromosome entirely, and the offspring stops being a neighbor of its parent. Crucially, mutation is deeply integrated with the CSP solver. Before a pod is moved to a new node, the solver performs a forward capacity check. If the mutation violates hard constraints (or breaks a gang's all-or-nothing constraint), the mutation is rejected (rolled back). This prevents computational effort from being wasted on dead-end branches.
-
-5. **Termination.** The GA employs an early stopping criterion. If the best fitness score in the population does not improve for $N_{\text{stop}}$ consecutive generations (e.g., 200 generations), the algorithm assumes convergence and halts. The criterion currently tests for *any* improvement rather than a meaningful one, which is why it does not fire on the benchmark runs of §7.4.
-
-### 4.4. Phase 3: Constraint Enforcement via CSP Solver with Forward Checking
-
-Unlike traditional pipelines where the solver is a separate sequential step, Kuberina tightly integrates the CSP solver *into* the FFD and GA operators (mutation and repair).
-
-* **Hard Constraint Filtering.** Every placement decision (FFD insertion or GA mutation) is pre-screened by the CSP solver against Taints, Tolerations, NodeSelectors, and exact resource capacities. If an assignment is invalid, it is pruned immediately, saving the computational cost of full fitness evaluation.
-
-* **Forward Checking for Block Booking.** When evaluating a placement for a pod belonging to a gang $G_q$, the CSP solver employs Forward Checking. It does not merely check if the target node has room for the *single* pod; it verifies whether the target node (or set of eligible nodes) possesses enough total residual capacity to accommodate the *entire* group $G_q$. If the collective requirement cannot be met, the branch is discarded instantly. This prevents the optimizer from wandering into deep infeasible regions of the search space — analogous to how a maritime planner would never begin stowing a block booking if the vessel cannot accommodate the full lot.
-
-### 4.5. Gang Scheduling via the Block Booking Model
-
-One of the most complex challenges in modern computing orchestration is managing distributed machine learning (ML) and AI training workloads [22]. These workloads depend entirely on specialized accelerator hardware and must satisfy a brutal operational requirement known as **Gang Scheduling** [36].
-
-**The All-or-Nothing Problem.** Gang scheduling enforces an all-or-nothing lifecycle [36]. Large language models (LLMs) trained via data parallelism require the simultaneous presence of dozens of distributed pods. If a training job requires 64 GPUs simultaneously but the cluster can only aggregate 60 at that moment, partially filling 60 GPUs is catastrophically worse than doing nothing at all — the training process cannot start without the final 4 workers, leaving 60 expensive GPUs stranded indefinitely [22]. In conventional dynamic scheduling, this pattern frequently produces irrecoverable deadlocks [22].
-
-Projects such as Volcano [36] and Kueue [39] were designed as overlay layers on Kubernetes to hold these jobs in queues until sufficient resources accumulate. However, even with all-or-nothing admission semantics, hardware fragmentation remains the core barrier [22]. If an NVIDIA DGX Cloud architecture with hundreds of L40S GPUs experiences fragmentation, multi-node training jobs stall permanently — even though mathematically, the total free GPU count satisfies the requirement, but physically the GPUs are scattered across nodes where high-bandwidth interconnects like NVLink cannot reach [22].
-
-**The Maritime Solution: Block Booking and Gang Repair.** The maritime logistics world has conquered this deadlock dynamic through two structural concepts: Block Booking and Slot Chartering. When a major logistics partner books a 500-TEU lot on a vessel, the stowage algorithm never fragments these containers across the hull; they are locked into a macroscopic geometric structure that cannot be split [1].
-
-Kuberina's offline blueprint engine resolves Kubernetes gang scheduling deadlocks by explicitly modeling pod groups $G_q$ as coupled variables within the CSP loop [1]. Forward Checking consolidates the required GPUs into algorithmic blocks. During the GA phase, if crossover inadvertently fractures a gang across invalid node boundaries, the Gang Repair mechanism reverses the chromosome to a clean inherited state [1]. Because the entire packing process executes before cloud deployment, it provides an absolute guarantee: once the blueprint is applied, exactly the required pods fill exactly the right GPU slots with 100% scheduling success — completely eliminating the scenario of expensive hardware idling due to the myopia of real-time scheduling.
+1. **Capacity-Safe Uniform Crossover (`ga_crossover.rs`):** On nearly full clusters, blind uniform crossover breaches node capacity in roughly half of offspring (`2026-11-08-ga-moves-within-capacity.md`). `crossover_within_capacity` inherits gene $i$ from parent A or B at 50% probability when that node fits on all 8 dimensions and discrete GPU devices, tries the alternate parent next, falls back to any eligible fitting node, or leaves the Pod `UNPLACED` under free admission — guaranteeing zero capacity breaches in crossover offspring. When gangs are present, `gang_repair` restores fractured gangs to a feasible parent state.
+2. **Forward-Checked Mutations and CPU-Blocker Eviction (`ga_mutation.rs`, `admission_swap.rs`):** Mutation is parameterized by expected relocations per child ($\mu = 4.0$, giving per-gene rate $p_m = \min(1, \mu / k)$) so mutation locality stays invariant to cluster size $k$. Every `place`, `move`, and `swap` candidate is filtered through `Packing` capacity and selector checks. Under `--admission free`, 20% of selected placed genes are unplaced (`UNPLACE_SHARE = 0.2`), and 20% of child mutations end with a **trade operator** (`TRADE_SHARE = 0.2`, `trade_random_gpu_pod`): it evicts one placed Pod — including **zero-GPU CPU-only Pods** that exhaust host CPU alongside idle GPUs — and refills that node greedily with unplaced Pods ordered by largest GPU and lowest CPU first.
+3. **Relative Early Stopping (`phase2_ga.rs`):** To prevent floating-point drift of $10^{-9}$ from running out the generation budget on converged instances, the stale counter resets only when cumulative improvement exceeds `min_relative_improvement = 10^{-4}` (0.01% of current best fitness) within `early_stop_generations = 200`.
 
 ---
 
 ## 5. Security and Pre-deployment Auditability
 
-The shift to offline pre-deployment planning delivers substantial downstream benefits for the security posture of organizations, particularly those subject to strict compliance regimes such as FinTech or defense environments [35].
-
-### 5.1. Dynamic Risk Analysis
-
-In environments relying on automated dynamic scheduling, the velocity of entity creation and destruction (e.g., hundreds of nodes or 5,000 pods cycling per minute) generates an extremely large attack surface [35]. The 2024 Verizon Data Breach Investigation Report found that 15% of security breaches involved vulnerabilities in software supply chains and orchestration misconfigurations [35]. When placement decisions are fully delegated to dynamic scheduling, safety validation — such as ensuring a pod processing personally identifiable information (PII) never co-locates with a public-facing web application — rests entirely on Admission Controllers [40]. If these controllers fail, crash, or are bypassed, vulnerable software reaches production infrastructure unchecked [26].
-
-### 5.2. Deterministic Pre-deployment Validation
-
-With an offline static planning architecture, the final cluster topology becomes **deterministic at the earliest possible moment** [20]. When optimization completes, it delivers a declarative blueprint providing a comprehensive, container-centric view of risk [40]. Security teams can launch automated safety checks against the artifact repository: base image vulnerability scanning, static YAML analysis, namespace isolation verification, taint/toleration inspection, and global network policy enforcement [26, 35]. If the blueprint reveals logic errors that expose vulnerabilities, the CI/CD pipeline halts immediately — blocking the deployment before any flawed configuration touches running infrastructure [20].
-
-This transforms infrastructure security review from a reactive runtime process into a proactive, auditable gate — analogous to code review before merge.
+Dynamic runtime scheduling delegates placement safety — such as keeping PII-processing workloads off nodes hosting public-facing services — entirely to live admission webhooks [26, 35, 40]. By resolving topology offline into a static IR v1 `Blueprint` before deployment, Kuberina turns placement into a version-controlled CI/CD artifact [20]. Security and platform teams can run `inspector/inspector.py`, policy checks, and diff reviews on the exact Pod-to-node mapping in pull requests; if `kuberina-solver` exits `1` or `2`, or if policy checks fail, the pipeline stops before any manifest reaches `kube-apiserver`.
 
 ---
 
-## 6. Experimental Setup
+## 6. Evaluation I: Synthetic 8-Dimensional Benchmark (MSC Irina)
 
-### 6.1. Testbed Description
+### 6.1. Instance and Constraints
 
-We evaluate Kuberina on a synthetic benchmark designed to mirror the scale and heterogeneity of the MSC Irina mega-vessel. The testbed is generated deterministically (`SEED = 42`) by `../../bench/gen_irina_testdata.py`, so every configuration below solves the same instance.
+Our first evaluation tests 8-dimensional vector packing, DaemonSet deduction, `--headroom` reserves, and soft affinity rules on the deterministic MSC Irina benchmark (`bench/gen_irina_testdata.py`, `SEED = 42`), committed in IR v1 form at `096177e` (`docs/references/sessions/2026-11-01-irina-with-affinity.md`):
 
 | Parameter | Value |
 |---|---|
-| **Total nodes** | 620 — 400 standard, 120 memory-optimized, 100 GPU |
-| **Node types** | Standard (64-core, 256 GiB), Memory-optimized (32-core, 512 GiB), GPU (48-core, 192 GiB, 8× GPU) |
-| **Total pods** | 2,714 across 49 microservices |
-| **Constraint count** | 13,762 anti-affinity + 496 affinity = **14,258 total** |
-| **Pod groups (gangs)** | 0 — see §8.5 |
-| **DaemonSets** | 4 (CNI, CSI, logging, monitoring — pre-deducted in Phase 0) |
+| **Nodes** | 620 total: 400 standard (64 CPU, 256 GiB), 120 memory-optimized (32 CPU, 512 GiB), 100 GPU (48 CPU, 192 GiB, 8 GPU) |
+| **DaemonSets (Phase 0)** | 4 per node (2.25 CPU, 2.75 GiB RAM, 8.5 GiB storage, 21/28 MB/s disk R/W, 70/105 MB/s net in/out) |
+| **Workloads** | 2,714 Pods across 49 services; 0 Pod groups (`|G| = 0`) |
+| **Soft affinity rules** | 14 self-anti-affinity spread services (35,232 Pod pairs), 5 cross-tier anti-affinity rules (11,440 pairs), 10 affinity chain links (674 entries) |
 
-Phase 0 deducts the four DaemonSets from every one of the 620 nodes before planning begins: 2.25 cores, 2.75 GiB RAM, 8.5 GiB storage, 21/28 MB/s disk read/write and 70/105 MB/s network in/out per node. "Net" capacity below is the post-deduction figure, which is what the optimizer actually sees.
+Post-DaemonSet cluster fill across the eight dimensions is led by **`disk_write` at 56.8%** (194,790 / 342,640 MB/s), followed by `net_out` (34.8%), `net_in` (32.1%), `disk_read` (31.0%), `cpu` (21.9%), `gpu` (19.0%), `storage` (16.0%), and `ram` (15.4%). Because `disk_write` binds long before CPU, active-node consolidation on this instance is governed by disk write throughput rather than CPU utilization.
 
-| Dimension | Raw capacity | Net capacity | Pod demand | Fill of net |
+### 6.2. Results: Full Packing and 20% Headroom
+
+Table 1 reports the two complete verified configurations at commit `096177e` (`docs/references/sessions/2026-11-01-irina-with-affinity.md`), together with the full-packing run after capacity-safe GA mutations at `7da3068` (`docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`), all on an 8-vCPU Linux x86_64 workstation (13 GiB RAM):
+
+| Metric | Full Packing (`096177e`) | Full Packing, Capacity-Safe GA (`7da3068`) | 20% Headroom (`096177e`) | Selector-Aware Random (10,000 trials) |
 |---|---|---|---|---|
-| `disk_write` (MB/s) | 360,000 | 342,640 | 194,790 | **56.8%** |
-| `net_out` (MB/s) | 1,640,000 | 1,574,900 | 547,400 | 34.8% |
-| `net_in` (MB/s) | 1,640,000 | 1,596,600 | 512,500 | 32.1% |
-| `disk_read` (MB/s) | 540,000 | 526,980 | 163,580 | 31.0% |
-| `cpu` (cores) | 34,240 | 32,845 | 7,198 | 21.9% |
-| `gpu` (units) | 800 | 800 | 152 | 19.0% |
-| `storage` (GiB) | 690,000 | 684,730 | 109,410 | 16.0% |
-| `ram` (GiB) | 183,040 | 181,335 | 27,840 | 15.4% |
+| **Pods placed** | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 |
+| **Hard violations (8 dims + selector)** | **0** | **0** | **0** | 378 best (439.6 ± 16.0 mean) |
+| **Active nodes** | 540 / 620 (80 freed, 12.9%) | **527 / 620** (93 freed, 15.0%) | 615 / 620 (5 freed, 0.8%) | — |
+| **Matched LP lower bound** | 353 (real `disk_write`) | 353 (real `disk_write`) | 441 (reserved `disk_write`) | — |
+| **Approximation ratio ($\alpha$)** | **1.5297** | **1.4929** | **1.3946** | — |
+| **FFD seed fitness** | 1,587,653.13 | 1,587,653.13 | 2,311,466.13 | — |
+| **Final fitness** | 1,587,391.13 | 1,518,026.65 | 2,310,768.11 | — |
+| **Soft affinity violations (seed → final)** | 1,017 → **964** | 1,017 → **566** | 1,099 → **960** | — |
+| **Topology spread penalty** | 17.00 | 17.00 | 22.00 | — |
+| **Generations run** | 330 / 1,000 (early stop) | 1,000 / 1,000 | 429 / 1,000 (early stop) | — |
+| **Wall-clock time** | 864.67 s | 2,726.98 s | 1,097.14 s | — |
 
-**`disk_write` is the binding dimension on this testbed, not CPU.** This matters for reading §7: CPU utilization is the conventional headline metric for a scheduling paper, but on this instance CPU is the fifth-tightest of eight dimensions and a plan that maximizes CPU packing is not the plan that minimizes node count. Any result below that is reported in CPU terms should be read against the 56.8% `disk_write` fill that actually constrains it.
+### 6.3. Analysis of MSC Irina Findings
 
-The instance is also comparatively loose: 620 nodes hold 2,714 pods with the tightest dimension at 56.8%. Consolidation results on a loose instance are bounded by that looseness, and §7 reports what the run produced rather than what a denser instance would have produced.
-
-### 6.2. Experimental Configurations
-
-We evaluate two configurations:
-
-1. **Full packing.** No reserve. The optimizer plans against the full net capacity of every node.
-2. **20% headroom** (`--headroom 20`, Resource Canal Mode). Every node's net capacity is scaled by $1 - h/100 = 0.8$ before planning, leaving a fifth of the cluster untouched for runtime bursts and vertical autoscaling.
-
-The headroom configuration uses a **dual capacity model**, and every figure in §7.2 depends on which half of it is being read:
-
-* The optimizer — FFD ordering, GA fitness, CSP feasibility checks — sees only reserved capacity. A plan is "feasible" to the solver when it fits inside 80%.
-* The emitted blueprint, the independent verifiers, and every utilization figure reported to an operator are measured against **real** post-DaemonSet capacity. The reserve is a planning constraint, not a fiction about the hardware.
-
-This is structural rather than conventional: `reserve_headroom` in `../../solver/src/main.rs` builds a scaled copy of the node set for planning and never mutates the original, so the two models cannot drift. The same split governs the approximation ratio in §7.3 — a plan produced under a reserved-capacity model must be compared against a lower bound computed under that same model, or the ratio measures the reserve rather than the algorithm.
-
-### 6.3. Baselines
-
-* **Random Uniform Placement**: Each pod is assigned to a uniformly random node (10,000 Monte Carlo trials).
-* **Selector-Aware Random Placement**: Each pod is assigned to a uniformly random *eligible* node (respecting NodeSelector constraints only, 10,000 Monte Carlo trials).
-* **FFD-only**: Phase 1 output without GA optimization (the seed fitness).
-* **Theoretical LP Lower Bound**: Computed via the Coffman-Garey-Johnson (1978) homogeneous bound and a heterogeneous utilization bound, over all eight dimensions.
-
-### 6.4. Metrics
-
-| Metric | Definition |
-|---|---|
-| **Active Nodes** | Number of nodes with ≥1 pod assigned |
-| **Node Reduction** | $(m - \text{active}) / m \times 100\%$ |
-| **Avg CPU Utilization** | Mean of $U_j^{\text{CPU}}$ across active nodes, against real capacity |
-| **Fragmentation** | Total wasted capacity across active nodes: $\sum_{j: y_j=1} \sum_r (C_j^r - \sum_i x_{ij} \cdot \text{req}_i^r)$. The solver's scorecard evaluates it over the node set the optimizer was given, so under `--headroom` it is measured against reserved capacity; §7.2 reports it against both. |
-| **Constraint Violations** | Count of capacity, selector, and gang violations, over all eight dimensions |
-| **Scheduling Success** | $\text{placed pods} / \text{total pods} \times 100\%$ |
-| **Utilization Variance** | $\text{Var}(\{U_j^r : y_j = 1\})$ |
-| **Wall-Clock Time** | Solver execution time in seconds |
-| **Approximation Ratio** ($\alpha$) | $\text{active nodes} / \text{LP lower bound}$, both computed under the same capacity model (§6.2) |
-
-### 6.5. Verification Methodology
-
-All results are independently verified by an external Python validator (`../../inspector/inspector.py`) that re-reads the infrastructure, workload, and solution YAML files and checks every constraint from scratch across all eight dimensions. It shares no code with the solver, which is what makes the agreement meaningful — and what caught the four-dimensional planning defect corrected in `93993c6`. Additionally, `../../bench/mathematical_proof.py` performs:
-
-1. **Feasibility Proof**: Verifies all hard constraint predicates (capacity in eight dimensions, assignment, node selector).
-2. **Optimality Bound**: Computes LP relaxation lower bounds per dimension and the approximation ratio, under a capacity model selected by `--headroom` to match the run being verified.
-3. **Statistical Significance**: Runs 10,000 Monte Carlo random trials to compute $p$-values.
-
-Raw console output for every figure in §7 is preserved under `../plans/benchmarks/v0.3.0-regen/`, and the measurements are recorded with their provenance in `sessions/2026-09-06-solver-audit.md`.
+- **Feasibility, LP bounds, and Monte Carlo significance:** `inspector.py` and `bench/mathematical_proof.py` confirm zero capacity overflow across all eight real post-DaemonSet dimensions and zero selector violations ($p < 10^{-4}$ against 10,000 random and selector-aware random trials, whose best trial suffered 378 violations). Under `--headroom 20`, reserving 20% of every node for the Resource Canal raises active nodes from 540 to 615 while keeping max node CPU below 80%.
+- **Impact of capacity-safe GA moves:** At `096177e`, blind GA moves frequently overflowed nodes and were discarded by selection, so the GA stopped early at generation 330 on 540 nodes with 964 soft affinity violations. Restricting `move` and `swap` to capacity-feasible targets (`7da3068`) kept every offspring valid, allowing the GA to evacuate **13 additional nodes** (540 → 527) and eliminate **398 more affinity violations** (964 → 566) across 1,000 generations.
+- **Honest limits on soft affinity weight and string lookup cost:** Even at 566 violations, soft affinity rules are not reduced to zero because default weights value one affinity violation at $w_{\text{aff}} = 5$ (`0.30%` of total fitness at `096177e`) against $w_{\text{frag}} = 1$ summed across large MB/s throughput numbers (`99.35%` of total fitness). In addition, string-based target resolution in `compute_affinity_violations` accounts for 8.96 ms of the 12.31 ms per fitness evaluation on MSC Irina (`2026-11-01-irina-with-affinity.md`), an engineering bottleneck tracked for index pre-resolution.
 
 ---
 
-## 7. Results and Analysis
+## 7. Evaluation II: Production GPU Trace (Alibaba `cluster-trace-gpu-v2023`)
 
-All figures below were produced at commit `1ab1ad7` on a consumer-grade laptop, with the Rust solver built in release mode.
+Synthetic benchmarks cannot prove external validity on real hardware ratios and workload distributions. We therefore evaluate Kuberina on Alibaba's production GPU cluster trace (`alibaba/clusterdata`, `cluster-trace-gpu-v2023`, commit `3858992c`) against the published scheduling policies of **Weng et al. (USENIX ATC '23)** [41].
 
-### 7.1. Full Packing Configuration
+### 7.1. Cluster Profile, Referee Calibration, and Experimental Design
 
-| Metric | Kuberina | Best Random (Selector-Aware) |
-|---|---|---|
-| **Pods placed** | 2,714 / 2,714 (100%) | — |
-| **Active nodes** | 539 / 620 | — |
-| **Node reduction** | 13.1% (81 nodes freed) | — |
-| **Avg CPU utilization** | 29.6% | — |
-| **Max node CPU utilization** | 96% | — |
-| **Capacity violations (8 dimensions)** | 0 | 379 (best of 10,000 trials) |
-| **Selector violations** | 0 | 0 |
-| **Gang violations** | 0 | — |
-| **Fragmentation** | 1,567,313.50 | — |
-| **Affinity violations** | 0 | — |
-| **Utilization variance** | 0.0537 | — |
-| **Topology spread penalty** | 11.00 | — |
-| **FFD seed fitness** | 1,582,568.13 | — |
-| **Final fitness** | 1,572,736.61 | — |
-| **Wall-clock time** | 912.49 s | — |
+Following the upstream benchmark setup (`hkust-adsl/kubernetes-scheduler-simulator`, commit `8f3d6417`), the cluster consists of **1,213 GPU servers holding 6,212 physical GPUs** (`openb_node_list_gpu_node.csv`, excluding 310 CPU-only nodes): 617 8-GPU nodes (~12 CPU cores per GPU), 54 4-GPU nodes, 518 2-GPU nodes (32–52 CPU cores per GPU), and 24 1-GPU nodes. The default trace (`openb_pod_list_default.csv`, 8,152 base Pods) includes 1,088 CPU-only Pods and 7,064 GPU Pods, of which **3,078 (43.6%) request fractional shared GPUs** (`gpu_milli < 1000`, down to 50 milli-GPU) and 75 request multiple GPUs (`num_gpu > 1`), with no Pod departures. For each random seed (`42` through `51`), the upstream `tune = 1.3` sampler scales arrivals up to **130% of cluster GPU capacity** (~8,075 GPUs across 10,766 to 10,866 Pods).
 
-**Key findings:**
+**Referee calibration (`2026-10-31-fgd-simulator-calibration.md`):** Running the upstream Go simulator on our 8-vCPU host with seed 42 reproduced **95.29%** GPU allocation for `06-FGD` and **93.13%** for `05-BestFit` at 130% arrived demand — a **0.00 percentage-point difference** from the published `analysis_allo_discrete.csv` (~2,164 s wall clock and 2.8 GB RAM per simulator cell). A standalone Go tool (`forge/cmd/alibaba-tune-sequence`) reproduces the simulator's exact PRNG arrival sequences across all 43,335 logged Pods of seeds 42 to 45 Pod-for-Pod in 0.05 s per seed.
 
-- **100% scheduling success** with zero hard constraint violations, confirmed independently across all eight dimensions.
-- **81 nodes freed** for shutdown — a 13.1% reduction, bounded by the looseness of the instance rather than by the algorithm.
-- **All 14,258 affinity and anti-affinity constraints satisfied.** On a cluster this loose the anti-affinity matrix is fully satisfiable, and the optimizer finds a placement that satisfies it.
-- **29.6% average CPU utilization is not a consolidation result and should not be read as one.** It is what CPU looks like on an instance whose binding dimension is `disk_write`; the CPU dimension is 21.9% full cluster-wide, so no placement can average much above that without emptying more nodes than `disk_write` permits.
-- **The GA improves the FFD seed by 0.62%** (1,582,568.13 → 1,572,736.61 over 1,000 generations), entirely by trimming fragmentation. Active-node count does not move. Reducing it requires emptying a node outright, which a mutation operator that relocates one pod at a time effectively never achieves; the coordinated multi-pod move that would empty a node has vanishing probability under independent single-gene mutation. This is a structural limit of the current operator, stated here rather than in §8 because it bounds the result in this table.
+**Two complementary experiments (`00_plan.md`, decision 20):** Because Kuberina is an offline snapshot planner and FGD is an online Pod-by-Pod scheduler, a single overload number can be misread. We evaluate both operating regimes without giving Kuberina access to the `arrival` field:
 
-### 7.2. 20% Headroom Configuration (Resource Canal Mode)
+1. **Experiment 1 — Pre-deployment Node Consolidation (60%, 70%, 80%, and 90% GPU demand):** Both Kuberina and the online baselines receive the exact same feasible Pod set (`unplaced = 0`, 100% of Pods placed, compatible with `kuberina-forge out`, `arrival` omitted from the YAML). We compare active GPU servers used and partial-device stranded GPUs across seeds 42 to 45 against the simulator's logged placements for `06-FGD`, `05-BestFit`, and `01-Random`.
+2. **Experiment 2 — 130% Overload Capacity Evaluation:** Seed **42 is isolated as the calibration seed** (inspected during solver development), and **seeds 43 to 51 (`n = 9`) form the held-out test set**. We report three columns side by side: (1) Published FGD online, (2) Kuberina Phase 1 offline BFD (`--admission free --no-ga`), and (3) Kuberina Phase 1 + Phase 2 GA (`--admission free`).
 
-| Metric | 20% headroom | Full packing |
-|---|---|---|
-| **Pods placed** | 2,714 (100%) | 2,714 (100%) |
-| **Active nodes** | 615 / 620 | 539 / 620 |
-| **Node reduction** | 0.8% (5 nodes freed) | 13.1% (81 nodes freed) |
-| **Avg CPU utilization** | 25.0% | 29.6% |
-| **Max node CPU utilization** | 77% | 96% |
-| **Capacity violations (8 dimensions)** | 0 | 0 |
-| **Fragmentation** (vs real capacity) | 3,265,407.50 | 1,567,313.50 |
-| **Fragmentation** (vs the capacity each run planned in) | 2,299,752.00 | 1,567,313.50 |
-| **Affinity violations** | 0 | 0 |
-| **Utilization variance** | 0.0383 | 0.0537 |
-| **Topology spread penalty** | 12.00 | 11.00 |
-| **FFD seed fitness** | 2,305,971.13 | 1,582,568.13 |
-| **Final fitness** | 2,305,938.08 | 1,572,736.61 |
-| **Wall-clock time** | 895.07 s | 912.49 s |
+### 7.2. Experiment 1: Pre-deployment Node Consolidation (60% to 90% GPU Demand)
 
-**Key findings:**
+Table 2 reports mean results across seeds 42 to 45 (`n = 4` for FGD, Best-Fit, and Kuberina; `n = 3`, seeds 42 to 44, for Random) at commit `f4a8a88` (`docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`):
 
-- **The reserve is honored and the plan is feasible against real capacity.** Zero overflow in all eight dimensions, verified independently, with a fifth of every node left untouched. The solver exits 0 — `Verdict::Feasible` — and would have exited 2 with an explicit `ReserveNotMet` report had the plan fit real capacity but breached the reserve.
-- **Reserving 20% costs 76 nodes** (615 active against 539). This is the price of the Resource Canal, stated plainly: headroom and consolidation trade directly against each other, and on this instance headroom consumes almost all of the consolidation.
-- **Lower utilization variance** (0.0383 vs 0.0537) — more evenly balanced nodes, directly analogous to better vessel stability. **No node exceeds 77% CPU**, against 96% under full packing, leaving the burst room Autopilot-style vertical autoscaling needs.
-- **The GA contributes 0.0014%** here (2,305,971.13 → 2,305,938.08), all of it utilization variance (0.0647 → 0.0383). Active nodes sit at 615 from generation 0 to generation 1,000. The reserve raises the per-node ceiling the FFD seed packs against, so the seed already spreads across nearly every node and there is no node left for the GA to empty.
+| Arrived GPU Load | Metric | FGD (Online) | Best-Fit (Online) | Random (Online, `n = 3`) | Kuberina Phase 1 (Offline) | Kuberina vs. FGD |
+|---|---|---|---|---|---|---|
+| **60%** (~4,964 Pods) | Pods rejected | 0 | 0 | 3.00 | **0** | 0 (`100%` placed) |
+| **60%** | Active GPU servers | 776.50 ± 6.76 | 943.00 ± 1.41 | 1,209.00 ± 2.00 | **548.00 ± 2.16** | **−228.50 servers (−29.4%)** |
+| **60%** | Stranded GPU | 174.82 | 225.07 | 459.34 | 181.32 | +6.50 GPUs |
+| **70%** (~5,811 Pods) | Pods rejected | 0 | 0 | 7.33 | **0** | 0 (`100%` placed) |
+| **70%** | Active GPU servers | 902.75 ± 8.69 | 1,025.75 ± 1.26 | 1,212.00 ± 0.00 | **665.75 ± 5.12** | **−237.00 servers (−26.3%)** |
+| **70%** | Stranded GPU | 201.12 | 259.37 | 491.62 | 278.37 | +77.25 GPUs |
+| **80%** (~6,635 Pods) | Pods rejected | 0 | 0 | 13.67 | **0** | 0 (`100%` placed) |
+| **80%** | Active GPU servers | 1,028.50 ± 2.52 | 1,108.00 ± 0.82 | 1,213.00 ± 0.00 | **758.25 ± 3.86** | **−270.25 servers (−26.3%)** |
+| **80%** | Stranded GPU | 230.06 | 296.06 | 509.74 | 283.06 | +53.00 GPUs |
+| **90%** (~7,486 Pods) | Pods rejected | 0 | 0 | 190.00 | **0** | 0 (`100%` placed) |
+| **90%** | Active GPU servers | 1,155.75 ± 4.03 | 1,190.25 ± 0.50 | 1,213.00 ± 0.00 | **1,041.25 ± 0.96** | **−114.50 servers (−9.9%)** |
+| **90%** | Stranded GPU | 259.30 | 330.05 | 498.15 | **233.30** | **−26.00 GPUs** |
 
-**On the fragmentation rows.** The solver's scorecard computes $f_{\text{frag}}$ over the node set the optimizer was given, which under `--headroom` is the reserved one. Reported that way the headroom run appears to waste *less* than full packing (2,299,752 against 1,567,313), which is an artifact of the smaller denominator and not a better packing. Measured against real capacity the same plan wastes 3,265,407.50, slightly more than twice the full-packing figure. That is the comparable number and the one an operator should read: the reserve is capacity deliberately left empty, and it shows up as waste under any honest accounting. Both rows are given above so the artifact is visible rather than merely avoided.
+**Findings and trade-offs:** Across all 16 snapshots, Kuberina placed 100% of Pods with zero inspector violations in **31.42 s (60%), 46.91 s (70%), 50.84 s (80%), and 58.02 s (90%)**. By binary-searching the smallest feasible prefix of high-capacity nodes (`consolidating_device_seed`), Kuberina keeps **665.0, 547.3, 454.8, and 171.8 physical GPU servers completely idle** at 60%–90% load — freeing **114.5 to 270.3 more servers than online FGD** for power-down or separate clusters. At 60%–80% load, packing into 26%–29% fewer active servers leaves 6.50 to 77.25 more partial-device stranded GPUs inside the active servers than FGD (trading intra-node slack for whole-server evacuation); at 90% load, Kuberina uses both **114.5 fewer servers** and leaves **26.00 fewer stranded GPUs** than FGD (`233.30` vs. `259.30`).
 
-### 7.3. Mathematical Verification
+### 7.3. Experiment 2: 130% Overload Capacity Evaluation (Seeds 43 to 51)
 
-The external verifier (`mathematical_proof.py`) confirms:
+Table 3 presents the held-out overload evaluation at 130% GPU demand (`docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`), with calibration seed 42 isolated at the top and summary statistics computed strictly over independent test seeds 43 to 51 (`n = 9`):
 
-**Proof 1 — Constraint Satisfaction (Feasibility):**
+| Seed | Split | Pods Offered | Published FGD Online | Kuberina Phase 1 BFD (Offline, `--no-ga`) | Kuberina Phase 1 + GA (Offline, 1,000 gens) | Phase 1 Wall | Phase 1 + GA Wall | Inspector Violations |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `42` | Calibration | 10,866 | 95.29% | 97.30% (6,044.07 GPUs) | 99.24% (6,164.57 GPUs) | 0.57 s | 1,759.40 s | 0 |
+| `43` | Test | 10,793 | 95.32% | 97.46% (6,054.08 GPUs) | 99.31% (6,168.90 GPUs) | 0.52 s | 1,641.31 s | 0 |
+| `44` | Test | 10,863 | 95.44% | 97.25% (6,041.07 GPUs) | 99.21% (6,162.90 GPUs) | 0.46 s | 1,752.14 s | 0 |
+| `45` | Test | 10,813 | 95.48% | 97.50% (6,056.40 GPUs) | 99.30% (6,168.75 GPUs) | 0.50 s | 1,792.74 s | 0 |
+| `46` | Test | 10,814 | 95.49% | 97.47% (6,054.62 GPUs) | 99.30% (6,168.49 GPUs) | 0.53 s | 1,733.94 s | 0 |
+| `47` | Test | 10,831 | 95.27% | 97.26% (6,041.79 GPUs) | 99.21% (6,162.87 GPUs) | 0.48 s | 1,748.80 s | 0 |
+| `48` | Test | 10,805 | 95.37% | 97.41% (6,051.04 GPUs) | 99.31% (6,169.03 GPUs) | 0.46 s | 1,754.79 s | 0 |
+| `49` | Test | 10,835 | 95.47% | 97.53% (6,058.56 GPUs) | 99.28% (6,167.10 GPUs) | 0.46 s | 1,860.43 s | 0 |
+| `50` | Test | 10,766 | 95.35% | 97.63% (6,064.79 GPUs) | 99.31% (6,169.42 GPUs) | 1.03 s | 3,726.38 s* | 0 |
+| `51` | Test | 10,859 | 95.43% | 97.51% (6,057.14 GPUs) | 99.32% (6,170.02 GPUs) | 1.03 s | 1,918.25 s | 0 |
+| **Mean ± SD (`43`–`51`)** | **Test (`n = 9`)** | **10,820** | **95.40% ± 0.08%** | **97.45% ± 0.12%** (`6,053.28` GPUs) | **99.28% ± 0.04%** (`6,167.50` GPUs) | **0.61 ± 0.24 s** | **1,992.1 ± 655.1 s** (`1,775.3 ± 83.3 s` uncontended*) | **0 / 20** |
 
-| Predicate | Result |
-|---|---|
-| $\forall j \in \mathcal{N}: \sum_i x_{ij} \cdot \text{req}_i^r \leq C_j^r$ (Capacity) | ✅ Satisfied — 0.000000 overflow in all eight dimensions, both configurations |
-| $\forall i \in \mathcal{P}: \sum_j x_{ij} = 1$ (Assignment) | ✅ Satisfied (0 missing pods) |
-| $\forall i: x_{ij}=1 \implies \text{Selector}(p_i) \subseteq \text{Labels}(n_j)$ (NodeSelector) | ✅ Satisfied (0 violations) |
+*\*During seed 50, a second solver worker overlapped on the same 8 vCPU (`3,726.38 s`); across the 8 uncontended test seeds, Phase 1 + GA took `1,775.30 ± 83.25 s` (~29.6 minutes), and an uncontended run of seed 50 produced the identical `6,169.42` GPUs.*
 
-The capacity predicate is evaluated against real post-DaemonSet capacity in both configurations, including the headroom run.
+**Analysis — quantifying the value of pre-deployment foresight:**
 
-**Proof 2 — Optimality Bound (LP Relaxation):**
-
-Bounds under the real-capacity model, all eight dimensions ($m = 620$):
-
-| Dimension | $L^r = \lceil \sum \text{req} / \max_j C_j \rceil$ | $\rho^r$ | $\lceil \rho^r \cdot m \rceil$ |
-|---|---|---|---|
-| `cpu` | 117 | 0.2192 | 136 |
-| `ram` | 55 | 0.1535 | 96 |
-| `gpu` | 19 | 0.1900 | 118 |
-| `storage` | 55 | 0.1598 | 100 |
-| `disk_read` | 83 | 0.3104 | 193 |
-| `disk_write` | **133** | 0.5685 | **353** |
-| `net_in` | 52 | 0.3210 | 200 |
-| `net_out` | 56 | 0.3476 | 216 |
-
-$L = \max(L^r) = 133$, $L_{\text{het}} = \max(\lceil \rho^r \cdot m \rceil) = 353$. Both are set by `disk_write`, not CPU.
-
-Bounds under the reserved-capacity model (20% withheld), which is the model the headroom run planned in:
-
-| Dimension | $L^r$ | $\rho^r$ | $\lceil \rho^r \cdot m \rceil$ |
-|---|---|---|---|
-| `cpu` | 146 | 0.2739 | 170 |
-| `ram` | 69 | 0.1919 | 119 |
-| `gpu` | 24 | 0.2375 | 148 |
-| `storage` | 69 | 0.1997 | 124 |
-| `disk_read` | 104 | 0.3880 | 241 |
-| `disk_write` | **166** | 0.7106 | **441** |
-| `net_in` | 65 | 0.4012 | 249 |
-| `net_out` | 70 | 0.4345 | 270 |
-
-$L = 166$, $L_{\text{het}} = 441$.
-
-| Configuration | Active nodes | Matched bound | $\alpha$ |
-|---|---|---|---|
-| Full packing | 539 | 353 (real) | **1.5269** |
-| 20% headroom | 615 | 441 (reserved) | **1.3946** |
-
-Each ratio divides an active-node count by the bound computed from the capacity that run was given. For the headroom configuration the mismatched ratio is 615 / 353 = 1.7422; it is reported here only to show the size of the error that arises from comparing a reserved-capacity result against a real-capacity bound, which is a ratio that measures the reserve rather than the algorithm.
-
-Both ratios exceed the 11/9 OPT + 6/9 guarantee FFD carries in one dimension, which is expected for multi-dimensional bin packing: with eight dimensions and NodeSelector partitioning, dimensional conflicts prevent achieving the 1D bound. The headroom configuration scores the better ratio because its bound rises faster than its node count.
-
-**Proof 3 — Statistical Significance (Monte Carlo):**
-
-| Trial Type | Zero-Violation Rate | Avg Violations |
-|---|---|---|
-| Random Uniform (10,000 trials) | 0 / 10,000 | 699.7 ± 18.6 (range 634–770) |
-| Selector-Aware Random (10,000 trials) | 0 / 10,000 | 439.4 ± 15.9 (best: 379) |
-
-The Monte Carlo baseline depends on the instance, not on the solver configuration, so both configurations are compared against the same figures. Kuberina achieves 0 violations; the best random trial, even with selector awareness, achieves 379. The probability of random placement matching Kuberina's result is $p < 10^{-4}$.
-
-### 7.4. Computational Performance
-
-| Configuration | Generations run | Wall-clock |
-|---|---|---|
-| Full packing | 1,000 / 1,000 | 912.49 s |
-| 20% headroom | 1,000 / 1,000 | 895.07 s |
-
-The GA detects datacenter-scale input (2,714 pods) and raises population size and generation budget accordingly. Neither run stopped early. `stale_count` resets on any improvement at all, including gains on the order of $10^{-4}$ in absolute fitness, so the early-stopping heuristic never fires on a run that is still making arbitrarily small progress: both configurations spent their full 1,000-generation budget to gain 0.62% and 0.0014% respectively. An improvement threshold relative to current fitness would end these runs far sooner at no measurable cost to solution quality; this is an open defect, not a tuning preference.
-
-Fifteen minutes is nonetheless within the operating envelope this tool is designed for. Kuberina runs once per infrastructure change in a CI/CD pipeline, not once per pod admission, and it is competing against a review cycle measured in hours.
+1. **Zero calibration leakage and strict `arrival` independence:** Held-out test seeds 43 to 51 (`97.45%` Phase 1, `99.28%` Phase 1 + GA) exceed calibration seed 42 (`97.30%`, `99.24%`). Stripping `arrival` from every declaration in `seed42/workloads.yaml` produces a byte-for-byte identical 463,362-byte blueprint.
+2. **Contribution of both algorithmic phases:** Seeing the full workload snapshot allows Phase 1 device-aware BFD to match low-CPU whole-GPU Pods onto 8-GPU servers and fractional-GPU Pods onto CPU-rich 2-GPU servers before placing CPU-only Pods, recovering **+2.05 percentage points (+126.9 physical GPUs)** over online FGD in **0.61 s**. Phase 2 GA then recovers an additional **+1.84 percentage points (+114.2 physical GPUs)** through capacity-safe trades, zero-GPU CPU-blocker eviction, and `gpuMilli` pairing — filling **6,167.50 of 6,212 GPUs (99.28%)** and leaving only **44.50 GPUs unused** across all 1,213 servers.
+3. **Fair scope boundary (offline vs. online):** This +3.88 percentage-point gain (+241.1 GPUs) is the return on batching workloads into a pre-deployment snapshot rather than admitting Pods one at a time. When forced to admit a strict arrival-order prefix without skipping hard Pods (`2026-11-28-e1-cross-check-ga.md`, ADR-0003), FGD reached arrival index 7,885 before its first rejection on seed 42 against 7,775 for Kuberina's in-order walk and 7,537–7,666 for arrival-prefix GA, and Phase 2 GA requires ~29.6 minutes per 10,800-Pod overload solve. Kuberina is therefore a pre-deployment capacity planner, not a millisecond online scheduler.
 
 ---
 
-## 8. Discussion
+## 8. Discussion and Threats to Validity
 
-### 8.1. Limitations
+### 8.1. Requests vs. Runtime Consumption
 
-**Static vs. Dynamic.** Kuberina is an offline static planner. When workloads change at runtime — due to autoscaling, pod crashes, or traffic spikes — the blueprint may become stale. Organizations must determine an appropriate re-planning frequency: per-deployment (CI/CD trigger), periodic (e.g., daily), or event-driven (when utilization deviation exceeds a threshold).
+Packing against `requests` guarantees compatibility with `kube-scheduler` admission, so Kuberina's "zero hard violations" proof covers reserved capacity rather than transient runtime spikes from burstable Pods. Operators mitigate burst overcommit with `--headroom` (§6.2). While IR v1 already parses an optional `observed` usage block (`p50`, `p95`, `p99`, `peak` vectors and `exceeded_request_fraction`, `ir-v1.md` §3.3), packing directly against observed percentiles changes the admission guarantee and awaits production telemetry studies.
 
-**No Runtime Feedback Loop.** Unlike Autopilot, Kuberina does not observe actual resource consumption. Its placement decisions are based solely on declared requests/limits, which may diverge from real-world usage patterns.
+### 8.2. Remaining Engineering and Benchmark Limits
 
-### 8.2. Scalability
+In accordance with our proof-of-work policy, we state the current limits of the codebase directly:
 
-The GA's search space grows as $m^k$, but the combination of FFD warm-start and CSP pruning keeps practical runtime manageable. Our benchmark (620 nodes, 2,714 pods) completes in approximately 15 minutes, dominated by a 1,000-generation GA budget that the early-stopping heuristic never truncates (§7.4). Scaling to 5,000+ pods on 1,000+ nodes would first require fixing that heuristic — an improvement threshold relative to current fitness — before the question of adaptive population sizing or parallelism becomes the limiting one.
-
-### 8.3. Sensitivity to Hyperparameters
-
-The weighting coefficients $w_1, w_2, w_3, w_4$ in the objective function, as well as FFD scarcity parameters $\alpha, \beta, \gamma$ and GA parameters ($|Pop|$, $k_{\text{tour}}$, $N_{\text{stop}}$), influence solution quality — in one case decisively. The FFD weights originally scored the eight dimensions in their native units, weighting throughput at 0.01 against 1.0 for CPU, which ordered pods by a dimension that does not bind on this testbed and drove 15 pods into a silent overload fallback. Ordering is now scale-invariant: each dimension contributes the share of the largest node's capacity it consumes, so the weights express priority rather than compensate for units.
-
-The GA mutation parameters are likewise expressed as expected relocation counts per chromosome rather than per-gene probabilities, because a per-gene rate that is reasonable at 50 genes randomizes a 2,714-gene chromosome completely. A formal sensitivity analysis across diverse workload profiles remains future work.
-
-### 8.4. Practical Deployment
-
-Kuberina is designed for integration into CI/CD pipelines: an infrastructure change or workload manifest update triggers `kuberina plan`, the blueprint undergoes code review (security audit, topology inspection), and upon approval, `kubectl apply` deploys it. This workflow mirrors Terraform's `plan` → `apply` cycle, making infrastructure scheduling decisions reviewable, reproducible, and auditable.
-
-### 8.5. Threats to Validity
-
-**Synthetic workloads.** Our benchmark uses synthetic data generated to mirror mega-vessel-scale heterogeneity. While the constraint structure and resource profiles are realistic, validation on real-world cluster traces (e.g., Google Cluster Trace, Alibaba Cluster Trace) would strengthen external validity.
-
-**No gang scheduling in benchmark.** The current benchmark loads 0 pod groups (gangs). The machinery described in §4.3–§4.5 (coupled CSP variables, forward checking, gang repair) is implemented, but it is not merely unbenchmarked: `auto_group_gangs` hardcodes $\text{min\_members} = |G|$ and `colocate = false` in the parser, so no workload file can express partial gang admission or forced co-location. Until the IR exposes those fields, the mechanisms have no reachable input and their effectiveness under load cannot be evaluated at all.
-
-**Instance looseness.** The testbed's binding dimension is 56.8% full and CPU is 21.9% full. Consolidation results on a loose instance understate what the algorithm can do on a tight one, and the node-reduction figures in §7 should not be extrapolated to clusters running near capacity. The converse also holds: an instance this loose exercises the constraint machinery (14,258 affinity constraints, three NodeSelector classes) more than it exercises packing density.
+1. **Zero Pod groups in benchmark datasets (`|G| = 0`):** IR v1 supports explicit `groups` with `min_members`, `colocate`, and `nodeSelector`, and unit tests verify CSP forward checking and gang repair. However, neither `gen_irina_testdata.py` nor Alibaba's `openb_pod_list_default` contains multi-Pod gangs, so gang scheduling has not yet been stress-tested at thousand-Pod cluster scale.
+2. **Topology spread domain keys:** `compute_topology_spread_penalty` currently evaluates `zone` and `rack` keys and assigns zero penalty to unmapped keys such as `topology.kubernetes.io/zone` emitted by `kuberina-forge in`.
+3. **String-hashed affinity lookup cost:** On workloads with dense affinity graphs (MSC Irina), rebuilding string identity maps costs 8.96 ms per fitness call; pre-resolving targets to integer Pod indices at load time will cut multi-hundred-generation GA runtimes substantially.
 
 ---
 
 ## 9. Conclusion and Future Work
 
-### Conclusion
+We presented Kuberina, an offline pre-deployment planning toolchain for heterogeneous Kubernetes clusters grounded in a structural isomorphism with maritime container stowage planning. Through Kuberina IR v1, `kuberina-forge`, `kuberina-solver`, and the independent `inspector` validator, Kuberina separates global combinatorial optimization from the live Kubernetes control plane.
 
-We presented Kuberina, an offline pre-deployment scheduling engine for heterogeneous Kubernetes clusters that draws a structural isomorphism from maritime container stowage planning. By reformulating pod scheduling as a Multi-Dimensional Bin Packing Problem and applying a three-phase hybrid pipeline — FFD warm-start, Genetic Algorithm optimization with gang-aware repair, and CSP Forward Checking — Kuberina produces declarative placement blueprints that are mathematically verified, auditable, and directly deployable via `kubectl apply`.
+Across both synthetic 8-dimensional workloads (MSC Irina: 620 nodes, 2,714 Pods) and Alibaba's production GPU trace (1,213 GPU servers, 6,212 GPUs), every blueprint emitted by Kuberina satisfies 100% of hard capacity, per-device fractional GPU, and selector constraints under independent verification. On the Alibaba trace, pre-deployment snapshot planning frees **114.5 to 270.3 active GPU servers** at 60%–90% load (`unplaced = 0`) and raises 130%-overload GPU allocation from **95.40% ± 0.08%** (online FGD) to **97.45% ± 0.12%** in **0.61 s** (Phase 1 BFD) and **99.28% ± 0.04%** in **29.6 minutes** (Phase 1 + GA) across nine held-out test seeds — turning placement from an opaque runtime heuristic into an auditable pre-deployment engineering artifact.
 
-On a benchmark modeled after the MSC Irina mega-vessel (620 nodes, 2,714 pods, 14,258 constraints), Kuberina places 100% of pods with zero violations across eight resource dimensions and 14,258 affinity constraints, consolidating onto 539 of 620 nodes under full packing and 615 of 620 while holding a 20% reserve. Both plans are verified feasible by an independent checker that shares no code with the solver, carry approximation ratios of 1.53 and 1.39 against matched LP lower bounds, and are statistically significant ($p < 10^{-4}$). Each run takes roughly 15 minutes on a consumer laptop — once per infrastructure change, not once per pod.
-
-Beyond solution quality, Kuberina's primary contribution is the auditable blueprint artifact itself — a scheduling decision computed through thousands of evolutionary generations with mathematical justification for every placement, replacing opaque runtime decisions that cannot be reviewed, reproduced, or challenged.
-
-### Future Work
-
-1. **Online/Incremental Re-planning.** Extend the engine to perform incremental re-optimization on deltas rather than re-solving the entire problem when workloads change.
-2. **Multi-Objective Optimization.** Replace the weighted-sum objective with a Pareto front approach (e.g., NSGA-III) to expose the full trade-off surface between node count, fragmentation, affinity, and balance.
-3. **Kubernetes Scheduler Extender Integration.** Develop a scheduler extender that automatically applies the blueprint as scoring preferences within `kube-scheduler`, bridging the gap between offline planning and runtime execution.
-4. **Multi-Cluster / Federation Scheduling.** Extend the model to optimize placement across federated clusters with inter-cluster network latency constraints.
-5. **Reinforcement Learning Augmentation.** Investigate whether RL agents can replace or augment the GA for workload profiles with temporal patterns, using the FFD+CSP framework as the constraint backbone.
-6. **Gang Scheduling Empirical Evaluation.** Design benchmarks with realistic distributed AI training jobs (64–256 GPU pod groups) to empirically validate the Block Booking and Gang Repair mechanisms under load.
+**Future work** focuses on (1) integer-indexed affinity and standard Kubernetes topology-key evaluation, (2) cluster-scale gang benchmarks (`64–256` GPU distributed training jobs), (3) incremental delta re-planning for partial deployment updates, and (4) evaluating observed-usage (`p95`/`p99`) Resource Canal sizing on production telemetry.
 
 ---
 
 ## 10. Author Contributions
 
-Using the CRediT (Contributor Roles Taxonomy) framework, the author's contributions are defined as follows:
+Using the CRediT (Contributor Roles Taxonomy) framework:
 
-* **Conceptualization:** Dinh Tan Dung formulated the original research idea, discovering and defining the structural isomorphism between maritime container stowage (CSPP) and Kubernetes pod scheduling.
-* **Methodology & Data Curation:** Dinh Tan Dung designed the constraint mapping taxonomy (e.g., Gang Scheduling as Block Booking, DaemonSets as Ballast Water) and designed the synthetic MSC Irina benchmark parameters. 
-* **Writing – Original Draft:** Dinh Tan Dung authored the initial conceptual narrative, framing the "Resource Canal" effect and the limitations of dynamic schedulers like Google Autopilot.
-* **Formal Analysis, Software, & Validation:** Artificial Intelligence agents (Claude Opus and Gemini) were utilized as computational research assistants to formulate the mathematical LP relaxation proofs, implement the hybrid FFD+GA+CSP solver in Rust, run the Monte Carlo statistical validations, and synthesize the final academic English manuscript under the direction of the author.
+* **Conceptualization:** Dinh Tan Dung formulated the research direction and defined the structural isomorphism between maritime container stowage (CSPP) and Kubernetes Pod scheduling, including the Resource Canal model.
+* **Methodology & Data Curation:** Dinh Tan Dung designed the maritime-to-Kubernetes constraint taxonomy, the IR v1 architecture (ADR-0001, ADR-0002), the MSC Irina benchmark parameters, and the two-experiment Alibaba trace validation protocol (ADR-0003, `00_plan.md` decision 20).
+* **Writing – Original Draft:** Dinh Tan Dung authored the foundational manuscript and architectural design notes.
+* **Formal Analysis, Software, & Validation:** AI research assistants (Anthropic Claude and Google Gemini) implemented `kuberina-forge` (Go), `kuberina-solver` (Rust), `inspector` (Python), and `bench/` verification and trace-evaluation harnesses, executed the benchmarks, and updated the manuscript against repository session records under the author's direction and audit.
 
 ## 11. Data Availability
 
-The Kuberina CLI tool, the synthetic MSC Irina benchmark datasets (`irina_infra.yaml`, `irina_workloads.yaml`), and the verification scripts used in this study are available in the project's open-source repository: [https://github.com/AlexanderSlokov/kuberina](https://github.com/AlexanderSlokov/kuberina)
+All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), IR v1 specifications (`docs/references/ir-v1.md`), synthetic datasets (`solver/testdata/irina_*.yaml`), raw benchmark outputs (`docs/plans/benchmarks/`), and provenance session records (`docs/references/sessions/`) are available under the **GNU Affero General Public License v3.0 (AGPLv3)** at [https://github.com/AlexanderSlokov/kuberina](https://github.com/AlexanderSlokov/kuberina):
 
-Every figure in §7 was produced at commit `1ab1ad7`. The raw console output is committed under `../plans/benchmarks/v0.3.0-regen/`, the measurements and their provenance under `sessions/2026-09-06-solver-audit.md`, and the reproduction sequence is listed at the end of that record. The benchmark generator is seeded, so the instance is identical across runs.
-
-The source code is released under the GNU Affero General Public License v3.0 (AGPLv3) to ensure modifications and integrations in network-accessible services remain open-source.
+- **MSC Irina runs (§6):** Commits `096177e` and `7da3068`, recorded in `docs/references/sessions/2026-11-01-irina-with-affinity.md` and `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
+- **Alibaba FGD calibration (§7.1):** Commit `c15a04c`, recorded in `docs/references/sessions/2026-10-31-fgd-simulator-calibration.md` (`alibaba/clusterdata` at `3858992c`, `hkust-adsl/kubernetes-scheduler-simulator` at `8f3d6417`).
+- **Alibaba Experiment 1 consolidation (§7.2):** Commit `f4a8a88` (`solver/src` at `006b1ab`), recorded in `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`.
+- **Alibaba Experiment 2 overload evaluation (§7.3):** Commits `6775cc4`, `480d16b`, and `cdf532e` (`solver/src` at `006b1ab`), recorded in `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`.
 
 ## Acknowledgments
 
-The author acknowledges the use of Anthropic's Claude and Google's Gemini models as collaborative research assistants for mathematical formalization, Rust software engineering, and language translation during the preparation of this manuscript.
+The author acknowledges Anthropic's Claude and Google's Gemini models as collaborative engineering and research assistants for Rust and Go implementation, mathematical verification, experimental auditing, and Simplified Technical English editing.
 
 ---
 
 ## References
 
-[1] Kuberina project documentation and design notes.
+[1] Kuberina project documentation, architecture decision records (`ADR-0001`–`ADR-0003`), and design notes (`docs/`).
 
 [2] A. Tanaka et al., "A Benchmark Study of Deep Reinforcement Learning Algorithms for the Container Stowage Planning Problem," arXiv:2510.02589, 2025.
 
@@ -662,22 +427,14 @@ The author acknowledges the use of Anthropic's Claude and Google's Gemini models
 
 [40] "Container Security in 2026: 7 Key Components, Risks & Defenses," Checkmarx. [Online]. Available: https://checkmarx.com/learn/container-security/
 
+[41] Q. Weng, L. Yang, Y. Yu, W. Wang, X. Tang, G. Yang, and L. Zhang, "Beware of Fragmentation: Scheduling GPU-Sharing Workloads with Fragmentation Gradient Descent," in *Proceedings of the 2023 USENIX Annual Technical Conference (USENIX ATC '23)*, Boston, MA, USA, Jul. 2023, pp. 995–1008. [Online]. Available: https://www.usenix.org/conference/atc23/presentation/weng
+
 ---
 
 ## Errata
 
-Recorded 2026-09-06. Entries E-1 through E-7 have been resolved: §6 and §7 were
-rewritten from the benchmark run at commit `1ab1ad7`, recorded in
-`sessions/2026-09-06-solver-audit.md` with raw output under
-`../plans/benchmarks/v0.3.0-regen/`. §8.3 and §8.5 were amended in the same pass. The
-defects those entries described are fixed in `93993c6` and `1ab1ad7`; the numbers they
-invalidated no longer appear in the text above.
+Per `AGENTS.md`, this paper follows the repository; where the two disagree, the paper changes.
 
-Per `AGENTS.md`, this paper follows the repository. Where the two disagree, the paper
-is what changes. What remains below is a case of the paper being cited for something
-it does not contain.
-
-### E-8 — Dangling citation
-
-`inspector/README.md` and `CHANGELOG.md` both cite "the Kalena interface contract
-(Appendix C.1)" of this paper. This paper has ten numbered sections and no appendices.
+- **E-1 through E-7 (resolved 2026-09-06):** Rewrote the MSC Irina tables from commit `1ab1ad7` (`sessions/2026-09-06-solver-audit.md`) after fixing the flat I/O schema drop (`93993c6`) and per-gene mutation randomization (`1ab1ad7`).
+- **E-9 (resolved 2026-12-01, issue #26 / backlog P-1):** Earlier drafts reported "All 14,258 affinity and anti-affinity constraints satisfied" on MSC Irina, and stated that early stopping never fired and `groups` could not express `min_members` or `colocate`. At `1ab1ad7` and `24ffc52`, the 14,258 affinity targets sat in an unread `pods:` block (`sessions/2026-11-01-affinity-constraints-unread.md`). §6 now reports the verified IR v1 runs with declaration-level rules in force (`096177e` and `7da3068`), §4 reflects `kuberina-forge`, IR v1 `groups`/`observed`/`gpuDevices`, relative early stopping (`24ffc52`), device-aware BFD (`006b1ab`), and capacity-safe crossover (`006b1ab`), and §7 adds the Alibaba `cluster-trace-gpu-v2023` evaluation (#24).
+- **E-8 — Dangling citation in older component notes:** `inspector/README.md` and an older `CHANGELOG.md` entry cite "Appendix C.1" of this paper for the Kalena interface contract; this paper has eleven numbered sections and no appendices (tracked as backlog `D-4`).

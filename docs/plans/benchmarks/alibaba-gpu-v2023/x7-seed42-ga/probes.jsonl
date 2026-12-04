@@ -1,0 +1,23 @@
+{"length": 4158, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.2, "seed_fitness": 142641.8654, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 6237, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.28, "seed_fitness": 219556.5858, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7277, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.41, "seed_fitness": 19600071.9384, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 6757, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.32, "seed_fitness": 238569.6027, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7017, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.4, "seed_fitness": 255112.9779, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7147, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.31, "seed_fitness": 270766.8694, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7212, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.39, "seed_fitness": 271028.6861, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7244, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.36, "seed_fitness": 273554.4371, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7260, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.41, "seed_fitness": 13496603.5107, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7252, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.41, "seed_fitness": 5215040.1552, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7248, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.43, "seed_fitness": 2048781.0808, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7246, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.4, "seed_fitness": 1275728.2565, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7245, "config": "phase1", "feasible": true, "exit_code": 0, "wall_seconds": 0.34, "seed_fitness": 273537.4372, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 4158, "config": "phase1+ga", "feasible": true, "exit_code": 0, "wall_seconds": 389.4, "seed_fitness": 142641.8654, "ga_summary": "Phase 2 (GA): converged at generation 404 of 1000 \u2014 gain stayed under 0.0100% for 200 generations"}
+{"length": 6237, "config": "phase1+ga", "feasible": true, "exit_code": 0, "wall_seconds": 1464.46, "seed_fitness": 219556.5858, "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging"}
+{"length": 7277, "config": "phase1+ga", "feasible": true, "exit_code": 0, "wall_seconds": 1750.53, "seed_fitness": 19600071.9384, "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging"}
+{"length": 7797, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.47, "seed_fitness": 256272118.318, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7797, "config": "phase1+ga", "feasible": false, "exit_code": 1, "wall_seconds": 1778.37, "seed_fitness": 256272118.318, "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging"}
+{"length": 7537, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.42, "seed_fitness": 120796489.5808, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7537, "config": "phase1+ga", "feasible": true, "exit_code": 0, "wall_seconds": 1773.55, "seed_fitness": 120796489.5808, "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging"}
+{"length": 7667, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.44, "seed_fitness": 185941577.195, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}
+{"length": 7667, "config": "phase1+ga", "feasible": false, "exit_code": 1, "wall_seconds": 1778.64, "seed_fitness": 185941577.195, "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging"}
+{"length": 7602, "config": "phase1", "feasible": false, "exit_code": 1, "wall_seconds": 0.32, "seed_fitness": 153969339.6022, "ga_summary": "Phase 2 (GA): skipped (--no-ga)"}

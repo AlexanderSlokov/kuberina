@@ -1,0 +1,28 @@
+{
+  "seed": 50,
+  "fgd_online_pct": 95.35,
+  "phase1": {
+    "gpu_placed": 6064.79,
+    "gpu_capacity": 6212.0,
+    "gpu_pct": 97.63,
+    "pods_placed": 7168,
+    "pods_unplaced": 3598,
+    "active_nodes": 1213,
+    "seed_fitness": 149778323589.5181,
+    "final_fitness": 149778323589.5181,
+    "ga_summary": "Phase 2 (GA): skipped (--no-ga)",
+    "wall_seconds": 1.03
+  },
+  "phase1_ga": {
+    "gpu_placed": 6169.42,
+    "gpu_capacity": 6212.0,
+    "gpu_pct": 99.31,
+    "pods_placed": 7395,
+    "pods_unplaced": 3371,
+    "active_nodes": 1213,
+    "seed_fitness": 149778323589.5181,
+    "final_fitness": 141983271539.5508,
+    "ga_summary": "Phase 2 (GA): ran the full budget of 1000 generations without converging",
+    "wall_seconds": 3726.383
+  }
+}

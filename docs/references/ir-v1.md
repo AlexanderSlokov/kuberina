@@ -35,7 +35,7 @@ requiredness do not change inside v1 — that is what v2 is for.
 |---|---|---|
 | `cpu` | cores | `2500m` is accepted and means 2.5 |
 | `ram`, `storage` | GiB | `512Mi` → 0.5, `2Gi` → 2.0 |
-| `gpu` | whole devices | fractional values are accepted but not meaningful to the packer |
+| `gpu` | whole devices | a fraction of one device is stated with `gpuMilli` (§3.4); a bare fractional `gpu` is accepted only where no node declares `gpuDevices` |
 | `disk.read`, `disk.write` | MB/s | `5G` → 5000 |
 | `network.in`, `network.out` | MB/s | same scale as disk |
 
@@ -90,6 +90,7 @@ nodes:
       storage: 2Ti
       disk: { read: 2000, write: 2000 }
       network: { in: 10000, out: 10000 }
+    gpuDevices: 8                  # optional, see §3.4
 
 daemonsets:
   - name: node-exporter            # required
@@ -108,6 +109,7 @@ daemonsets:
 | `nodes[].taints[].key` | string | yes within a taint | — |
 | `nodes[].taints[].value`, `.effect` | string | no | `""` |
 | `nodes[].allocatable` | resource block | no | unconstrained per dimension |
+| `nodes[].gpuDevices` | integer ≥ 1 | no | absent: GPU is checked as one sum per node |
 | `daemonsets[].name` | string | yes | — |
 | `daemonsets[].resources` | resource block | no | zero |
 | `daemonsets[].nodeSelector` | map[string]string | no | `{}` |
@@ -117,6 +119,12 @@ daemonsets:
 planning begins — Phase 0, the "ballast water" deduction. Taints and tolerations are
 matched on `key` only; `value` and `effect` are accepted, preserved in the file, and
 not yet interpreted.
+
+**GPU devices.** A node with `gpuDevices: n` has `n` GPU devices of 1,000 milli-GPU
+each, and the Pods placed on it must fit device by device (§3.4). Its `allocatable.gpu`
+may be omitted, which sets it to `n`. A different value is an error that names the node
+and both values. DaemonSet GPU requests reduce `allocatable.gpu` only and occupy no
+device.
 
 ---
 
@@ -150,6 +158,10 @@ namespaces:
         topologyKey: zone
       gang: training-job                     # optional shorthand, see §3.2
       observed: { ... }                      # optional, see §3.3
+    - name: inference
+      requests: { cpu: 4, gpu: 1 }
+      gpuMilli: 500                          # optional, see §3.4
+      arrival: 17                            # optional, see §3.5
 
 groups:                                      # optional, see §3.2
   - name: training-job
@@ -167,7 +179,34 @@ A declaration with `replicas: n` becomes `n` independent pods. Names are
 identity used everywhere else — blueprint keys, affinity targets, inspector output — is
 `namespace/podname` after unrolling.
 
-Affinity and anti-affinity targets are matched against these unrolled identities.
+### 3.1.1 Affinity targets
+
+Each entry in `affinity` or `antiAffinity` names other pods, in one of two forms:
+
+| Form | Example | Names |
+|---|---|---|
+| Declaration | `ai/trainer` | every replica of the declaration `trainer` in namespace `ai` |
+| Unrolled identity | `ai/trainer-0003` | the one pod with that identity |
+
+A target is resolved as a declaration first, then as an unrolled identity. A target that
+matches neither, including a name without a namespace such as `trainer`, is an error
+that names the offending value and both accepted forms. A pod is never its own target:
+an anti-affinity rule that names the pod's own declaration applies between its
+replicas.
+
+Both rules are soft and follow the Kubernetes `podAffinity` and `podAntiAffinity`
+semantics, with the node as the topology domain:
+
+| Rule | Satisfied when | One violation is |
+|---|---|---|
+| `affinity` entry | the pod shares a node with at least one pod the entry names | one entry with no named pod on the pod's node |
+| `antiAffinity` entry | the pod shares a node with none of the pods the entry names | one pair of pods on the same node; a pair named from both sides counts once |
+
+For example, `affinity: ["ai/trainer"]` on a parameter server is satisfied by one
+trainer replica on its node. It does not require every replica there.
+
+Earlier releases matched targets against bare pod names, so no target in either form
+matched, and affinity and anti-affinity had no effect on any plan (issue #26).
 
 ### 3.2 Gangs
 
@@ -235,6 +274,62 @@ over-provisioned.
 Selecting what to pack against (`--pack-against p95`, as proposed in issue #13) is a
 separate decision and is not part of IR v1.
 
+### 3.4 GPU devices
+
+A GPU-sharing device plugin lets several Pods share one GPU, each taking a fraction of
+it. Summing GPU per node cannot tell whether such a Pod fits. For example, a node with 8
+GPUs, each 60% used, has 3.2 GPUs free in total, yet no single device has room for a Pod
+that needs half a GPU. The `gpuMilli` field on a declaration and the `gpuDevices` field
+on a node (§2) state the problem per device.
+
+| Field | Type | Required | Default |
+|---|---|---|---|
+| `gpuMilli` | integer in `1..=1000` | no | 1000 |
+
+A _milli-GPU_ is one thousandth of a device. With `gpuMilli: m`, the declaration's
+`requests.gpu` counts devices, each Pod needs `m` milli-GPU on each of them, and its
+GPU demand is `gpu × m / 1000` devices. For example, `requests: { gpu: 1 }` with
+`gpuMilli: 500` is half a GPU, and `requests: { gpu: 2 }` without `gpuMilli` is two
+whole GPUs. With `gpuMilli`, `requests.gpu` must be a whole number of at least 1, and
+any other value is an error that names the Pod and the value.
+
+**Semantics.** The Pods placed on a node with `gpuDevices: n` fit when each Pod can be
+given `requests.gpu` distinct devices so that, on every device, the `gpuMilli` of the
+Pods that use it sums to at most 1,000. A Pod without `gpuMilli` uses whole devices. This
+check comes in addition to the per-node sum of `allocatable`. On a node without
+`gpuDevices`, `gpuMilli` changes only the GPU demand in that sum.
+
+A planner may decline a placement that fits by this rule, because finding a device
+assignment is itself a packing problem. It must not accept a placement that does not
+fit. The blueprint names a node for each Pod and no device: on a real cluster, the
+device plugin chooses the device.
+
+A Pod with a fractional `requests.gpu` and no `gpuMilli` cannot be checked per device.
+Such a Pod is an error, naming the Pod and the value, when any node declares
+`gpuDevices`.
+
+### 3.5 Arrival order
+
+A benchmark that replays a scheduler trace offers Pods one at a time, in a fixed order.
+The `arrival` field states that order, so that a planner can admit Pods in the same
+order (§4.1).
+
+| Field | Type | Required | Default |
+|---|---|---|---|
+| `arrival` | integer ≥ 0 | no | absent |
+
+Pods arrive in increasing `arrival`. The replicas of one declaration arrive one after
+another, in replica order. For example, a declaration with `replicas: 3` and
+`arrival: 5` offers `<name>-0000`, `<name>-0001`, and `<name>-0002` in that order, all
+before a declaration with `arrival: 6`. Two declarations with the same `arrival` are an
+error that names both.
+
+Under `in-order` admission (§4.1), the planner admits Pods in this order, and a
+declaration without `arrival` is an error that names the declaration. Under `free`
+admission and without admission, `arrival` changes nothing: the planner builds its
+initial placement from the declarations alone so that benchmark inputs with `arrival`
+plan identically to manifest inputs without it.
+
 ---
 
 ## 4. Blueprint document
@@ -259,10 +354,43 @@ solution:
 | `metadata.feasible` | boolean | false when the plan breaches real capacity; such a file is written for inspection and must not be applied |
 | `metadata.pods` | integer | number of entries in `solution`, for a cheap integrity check |
 | `metadata.activeNodes` | integer | distinct nodes used |
-| `solution` | map[string]string | `namespace/podname` → node name, one entry per unrolled pod |
+| `metadata.admission` | string, optional | `in-order` or `free` when the planner was allowed to leave Pods unplaced (§4.1); absent otherwise |
+| `metadata.unplaced` | integer, optional | number of entries in `unplaced`; present with `metadata.admission` |
+| `solution` | map[string]string | `namespace/podname` → node name, one entry per placed pod |
+| `unplaced` | list[string], optional | identities of the Pods the planner declined; present with `metadata.admission` |
+
+Every unrolled Pod appears exactly once, either in `solution` or in `unplaced`. Without
+`metadata.admission`, `unplaced` is absent and `solution` holds every Pod.
 
 An infeasible blueprint additionally carries a comment banner at the top of the file.
 Consumers must treat `metadata.feasible: false` as refusal to apply, not as a warning.
+A blueprint that declines Pods and breaches no capacity is `feasible: true`.
+
+### 4.1 Admission
+
+When demand exceeds capacity, a planner may be allowed to leave Pods unplaced. There
+are two modes:
+
+| Mode | The planner may | Used for |
+|---|---|---|
+| `free` | choose any set of Pods to place | the best result an offline planner finds |
+| `in-order` | decide Pod by Pod in `arrival` order (§3.5); a rejected Pod stays rejected, and the next Pod is tried | comparison with an online scheduler that sees the same order |
+
+**In-order rule.** Pod *i* is admitted if, and only if, the Pods admitted before it,
+together with *i*, can be placed. The planner may move Pods it admitted earlier. Because
+deciding whether a set of Pods can be placed is itself a packing problem, a planner may
+reject a Pod that a better re-packing could admit. The rule is checked in this form: no
+unplaced Pod *i* can take the place of a placed Pod *j* that arrived after it. Taking
+the place means removing *j* from its node and adding *i* there without breaking a
+capacity, device (§3.4), selector, or taint constraint.
+
+For example, a node with 8 GPUs holds Pods A (5 GPUs, arrival 1) and C (1 GPU,
+arrival 3), and Pod B (4 GPUs, arrival 2) is unplaced. The rule holds: removing C leaves
+3 GPUs free, too few for B. If A needed 4 GPUs and C needed 2, removing C would leave 4
+GPUs free. B could then take the place of C, so that blueprint breaks the rule.
+
+`kuberina-forge out` refuses a blueprint with unplaced Pods: admission serves
+benchmarks, and a partial plan is not applied to a cluster.
 
 ---
 

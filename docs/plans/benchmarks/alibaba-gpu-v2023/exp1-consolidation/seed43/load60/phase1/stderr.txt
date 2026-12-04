@@ -1,0 +1,5 @@
+Loaded 1213 nodes, 0 daemonsets, 4935 pods, 0 groups
+Timing: load 0.06 s
+Phase 1 (FFD): seed fitness = 61752.1713
+Timing: Phase 1 30.57 s
+Phase 2 (GA): skipped (--no-ga)

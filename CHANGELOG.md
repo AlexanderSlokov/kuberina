@@ -7,6 +7,215 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- **Offline snapshot planning reaches 99.28% ± 0.04% GPU allocation at 130% demand on the
+  Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-15).
+  On nine independent test seeds (`43` to `51`, with seed `42` isolated for calibration) on
+  1,213 GPU servers and 6,212 GPUs without reading `arrival`, published online FGD places
+  `95.40% ± 0.08%` of cluster GPUs, Kuberina Phase 1 BFD (`--no-ga`) places `97.45% ± 0.12%`
+  in `0.61 ± 0.24` seconds, and Kuberina Phase 1 + GA places `99.28% ± 0.04%` (`6,167.50`
+  of `6,212` GPUs) in `1,775.30 ± 83.25` seconds across the 8 uncontended seeds (`1,992.09 ±
+  655.08` seconds across all 9), with zero inspector violations across all 20 blueprints.
+  The record is `docs/references/sessions/2026-12-01-alibaba-overload-ceiling.md`.
+- **Pre-deployment node consolidation frees 114.5 to 270.3 GPU servers against online FGD
+  on the Alibaba GPU trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-14). Across seeds 42 to 45 at 60%, 70%, 80%, and 90% GPU demand (`16` snapshots with
+  `arrival` omitted), Kuberina Phase 1 places 100% of Pods (`unplaced = 0`) with zero
+  inspector violations in 30.65 to 59.90 seconds per snapshot, using 548.0, 665.8, 758.3,
+  and 1,041.3 active nodes on average against 776.5, 902.8, 1,028.5, and 1,155.8 for FGD.
+  Packing onto fewer servers raises partial-device stranded GPU by 6.5 to 77.3 GPUs at 60%
+  to 80% load and lowers it by 26.0 GPUs at 90% load. The record is
+  `docs/references/sessions/2026-11-29-alibaba-node-consolidation.md`.
+- **A Go sequence tool reproduces the Alibaba simulator's tuned Pod sets without running
+  simulator scheduling cells** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-11). `alibaba-tune-sequence` (`forge/cmd/alibaba-tune-sequence`) matches all 43,335
+  logged arrivals of seeds 42 to 45 Pod-for-Pod in 0.05 seconds per seed, and
+  `bench/alibaba/adapter.py` accepts `--seed` directly.
+- **A first tutorial, [Plan your first cluster](docs/tutorials/plan-your-first-cluster.md).**
+  It takes a reader with no Kuberina experience from the sample manifests in
+  `forge/testdata/manifests` to a blueprint and pinned manifests, without a running
+  cluster. Every command was run at commit `c15a04c`, and each step shows the output the
+  reader should see. Writing it surfaced two defects, now tracked as K-2 (topology
+  spread ignores the standard Kubernetes zone key) and K-3 (the MSC Irina testdata and
+  the inspector predate IR v1) in `BACKLOG.md`. The tutorial and the README state both
+  limits where a reader meets them.
+- **A documentation style guide for this repository,** in `AGENTS.md` under *Writing
+  documentation*. It adapts the Kubernetes documentation style guide and page content
+  types to GitHub-rendered Markdown, and `CLAUDE.md` loads it for Claude Code.
+
+### Changed
+- **`docs/references/PAPER.md` updated to match the repository proof of work**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  [#26](https://github.com/AlexanderSlokov/kuberina/issues/26), P-1). The white paper now
+  documents the three-component IR v1 pipeline (`kuberina-forge`, `kuberina-solver`,
+  `inspector`), per-device fractional GPUs (`gpuDevices`, `gpuMilli`), stranded-GPU
+  fragmentation, device-aware BFD, capacity-safe GA crossover and mutations, relative early
+  stopping, the verified MSC Irina runs with affinity rules in force (`096177e` and
+  `7da3068`, replacing the unsupported claim of zero violations on unread `pods:` entries),
+  and the two Alibaba `cluster-trace-gpu-v2023` evaluations (`X-14` and `X-15`).
+- **Free admission plans snapshots without reading `arrival`, packs GPU Pods before
+  CPU-only Pods, and keeps crossover within capacity**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-12, X-13). On
+  `gpuDevices` clusters, Phase 1 now consolidates feasible snapshots onto high-capacity
+  nodes (`device_bfd`) and packs overload snapshots GPU-first without reading `arrival`,
+  so manifests from `kuberina-forge in` plan identically to benchmark workloads. The
+  trade move can now evict zero-GPU Pods that block CPU on GPU nodes, unplaced weights
+  value `0.001` GPU above Pod count (`32,000 × per_pod`), and `crossover_within_capacity`
+  eliminates capacity breaches across 300 trials on a nearly full cluster. MSC Irina FFD
+  seed fitness is unchanged to the digit.
+
+- **Under arrival order, the genetic algorithm does not beat the in-order walk on the
+  Alibaba trace** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-7). On
+  the seed-42 instance at `a0028f0`, a solve from scratch with the GA places a prefix of
+  7,537 Pods in full and fails one of 7,667, while the walk with repair places the first
+  7,775. FFD alone stops at 7,245. One GA probe near the boundary took about 1,775 seconds
+  on 4 vCPU, against 16.71 seconds for the walk. The plan then dropped arrival order,
+  because Kuberina plans a whole snapshot in one run, and the Founder kept the GA: on the
+  snapshot, it raised the seed-42 allocation from 94.42% to 96.24% (ADR-0003, amendment of
+  2026-11-28). The record is
+  `docs/references/sessions/2026-11-28-e1-cross-check-ga.md`.
+- **Free admission from the walk places more of the cluster than in-order admission**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-10). On the Alibaba
+  seed-42 instance at `d7521ee`, `--admission free` ended at fitness 103,577,300.4708,
+  5.22% below the walk it started from, with 8,405 Pods and 96.24% of the GPUs, against
+  94.42% for in-order admission. The inspector found no violation. Free admission sees
+  every Pod before it chooses, so it is an offline result. The solve took 2,102 seconds on
+  4 vCPU, and the GA did not converge within its 1,000 generations. The record is
+  `docs/references/sessions/2026-11-27-free-admission-from-walk.md`.
+- **The walk can run without its repair** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-9). With `--admission in-order --no-repair`, the solver places each Pod by best fit
+  and moves no Pod it admitted earlier, the rule an online scheduler such as FGD follows.
+  On the Alibaba seed-42 instance at `7da3068`, it first rejects a Pod at arrival index
+  7,653 and places 92.30% of the GPUs, against 7,775 and 94.34% with the repair, and the
+  inspector found no violation. With `--admission free`, the solver now starts from the
+  walk when every Pod has `arrival` (X-10). The record is
+  `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
+- **One solve of the Alibaba seed-42 instance has a measured cost, and the solver prints
+  how long each phase takes** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  X-5). On 1,213 nodes and 10,866 Pods at `e5f520f`, an in-order walk without the GA took
+  14.62 seconds and 40 MB, a solve with the GA 196.42 seconds and 450 MB, and a
+  free-admission solve 1,313.81 seconds and 440 MB, and the inspector found no violation in
+  any of them. The GA changed neither the admitted set nor the GPU allocation of 94.34%.
+  Free admission ended at 93.05%, behind the walk, so read its results with that gap in
+  mind. The record is `docs/references/sessions/2026-11-03-alibaba-scale-check.md`.
+- **The objective weights for the Alibaba trace are fixed, and fragmentation counts
+  stranded GPU room** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24),
+  S-2). Free room on a partly used GPU device, such as 400 milli-GPU beside a 600
+  milli-GPU Pod, serves only small Pods. The fragmentation term now charges it, and
+  in-order admission places each Pod on the node where it strands the least. The
+  unplaced-Pod charge keeps its formula, and on the seed-42 instance it is 2,328 per
+  Pod and 46,560 per GPU. Free admission gains a move that declines one GPU Pod and
+  places several smaller Pods on its node; on the 134% fixture it raised the placed
+  Pods from 3 to 9, at 96.88% of the GPUs instead of 100%, because the objective values
+  one Pod at the smallest GPU request. The new `--no-ga` flag stops the solver after its
+  first placement, which experiment E1 uses ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)).
+  Clusters without GPU devices plan as before: the MSC Irina seed fitness is unchanged
+  to the digit. The record is `docs/references/sessions/2026-11-03-objective-weights.md`.
+- **The solver can leave Pods unplaced when demand exceeds capacity**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-4). With
+  `--admission in-order`, the solver decides Pod by Pod in the order of the new
+  `arrival` field: a Pod is admitted when it fits beside the Pods admitted before it,
+  after moving at most one of them, and a rejected Pod stays rejected while later Pods
+  are still tried. With `--admission free`, the solver may choose any set of Pods. Both
+  write a blueprint that is `feasible: true` when no capacity is breached, with an
+  `unplaced:` list and `metadata.admission`, and print the GPU allocation. On a fixture
+  that asks for 134% of its GPUs, in-order admission placed 96.88% of the GPUs and free
+  admission 100%, and the inspector, which checks the in-order rule with its own code,
+  agreed. `kuberina-forge out` refuses a blueprint with unplaced Pods, because a
+  partial plan serves benchmarks and is not applied to a cluster. Runs without
+  `--admission` plan exactly as before: the MSC Irina seed fitness is unchanged to the
+  digit. The fields are
+  specified in `docs/references/ir-v1.md` §3.5 and §4.1, and the record is
+  `docs/references/sessions/2026-11-01-admission.md`.
+- **GPUs can be checked device by device**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-3). A node may
+  declare `gpuDevices`, and a declaration may state `gpuMilli`, the share of each device
+  it needs. On such a node, the solver and the inspector check that every Pod fits on
+  real devices, in addition to the per-node GPU sum. Before this change, a half-GPU Pod
+  was accepted onto a node whose eight GPUs were each 60% used, because 3.2 GPUs were
+  free in total. The solver now reports that placement as 0.50 GPU over capacity, and
+  the inspector reports a GPU device violation. Files without the two fields plan
+  exactly as before: the MSC Irina seed fitness is unchanged to the digit. The fields
+  are specified in `docs/references/ir-v1.md` §2 and §3.4, and the Alibaba trace
+  adapter now writes them. The record is
+  `docs/references/sessions/2026-11-01-per-device-gpu.md`.
+- **A trace adapter converts the Alibaba GPU trace into Kuberina IR**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-2). The
+  `bench/alibaba/` package reads the trace CSV files and the FGD simulator's logs and
+  writes `infra.yaml`, `workloads.yaml`, and `sequence.csv`. The workload holds the
+  Pods in the order the simulator offered them, and `sequence.csv` records which node
+  each simulator policy chose for each Pod. For seed 42, the adapter writes 1,213 nodes
+  and 10,866 Pods whose GPU demand, 8,075,080 milli-GPU, equals the simulator's logged
+  arrivals at every Pod. The adapter writes nothing when the logs disagree with each
+  other or with the trace. Run `make bench-alibaba-fetch` and then
+  `make bench-alibaba-ir`. The record is
+  `docs/references/sessions/2026-11-01-alibaba-trace-adapter.md`. The output is not yet
+  a meaningful planning input: GPU stays one number per node until X-3, and every Pod
+  must be placed until X-4.
+- **The FGD scheduler simulator reproduces its published results on this workstation**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-1). On the Alibaba
+  `openb_pod_list_default` trace with seed 42, FGD reaches 95.29% GPU allocation at
+  130% arrived demand and Best-Fit reaches 93.13%, both identical to the published
+  figures. The comparison of Kuberina against these schedulers rests on this check. The
+  record is `docs/references/sessions/2026-10-31-fgd-simulator-calibration.md`.
+- **The genetic algorithm's moves keep every node within capacity**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), X-8). Place, move, and
+  swap now pick only nodes where the Pod fits. On the Alibaba seed-42 instance, they had
+  breached capacity in 179 to 300 of 300 trials, and they breach in none at `7da3068`.
+  On MSC Irina full packing, the GA now ends with 527 active nodes and 566 affinity
+  violations, against 540 and 964 at `096177e`; it ran its full 1,000 generations in
+  2,727 seconds, against 865 seconds. On seed 42 in order, it places 6 more Pods, for
+  94.42% of the GPUs. Results of earlier GA runs are not comparable with new ones. The
+  record is `docs/references/sessions/2026-11-08-ga-moves-within-capacity.md`.
+
+### Fixed
+- **Free admission no longer trades a capacity breach for placed Pods**
+  ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24), found by X-5). On the
+  Alibaba seed-42 instance, free admission wrote an infeasible blueprint at 107.04% GPU
+  allocation: a breach paid its 1,000,000 base penalty once, while each placed GPU
+  saved 46,560 in unplaced charges. A breach now also pays the charge for leaving every
+  Pod unplaced, so any feasible blueprint scores better. Runs without `--admission`
+  score as before: the MSC Irina seed fitness is unchanged to the digit.
+- **The banner of an infeasible blueprint is aligned.** Its second line, "# Written for
+  inspection only", carried 13 spaces of source indentation into the file. The writer
+  now lives in `solver/src/blueprint_yaml.rs`, with tests for the banner and for the
+  document shape.
+- **Affinity and anti-affinity rules now affect plans.**
+  ([#26](https://github.com/AlexanderSlokov/kuberina/issues/26)) Before this change, no
+  rule reached the solver: the fitness function looked targets up by bare Pod name, so
+  `ai/trainer` as written by `kuberina-forge` matched nothing, and the MSC Irina testdata
+  kept all its rules in a `pods:` list that the solver did not read. Targets now name a
+  declaration (`ai/trainer`, every replica) or one Pod (`ai/trainer-0003`), and a target
+  that names nothing is a parse error. Affinity follows Kubernetes semantics: one named
+  Pod on the node satisfies the rule. The inspector reads IR v1 workloads and checks
+  affinity with its own code, and the MSC Irina testdata is regenerated with
+  declaration-level rules. `make solver-irina` and `make inspector-run` work again. With the rules in force, a plan of MSC Irina takes 865
+  seconds instead of 185, uses the same 540 nodes, and leaves 964 rules unmet. Operators
+  whose workloads name targets without a namespace must add it; the error message names
+  the target. See `docs/references/sessions/2026-11-01-irina-with-affinity.md`.
+- **`make test` runs every test suite.** It covers `kuberina-forge`, the solver, the
+  inspector, and the benchmark scripts, which had no tests before.
+- **The README describes what Kuberina does today, and its commands run.**
+  ([#6](https://github.com/AlexanderSlokov/kuberina/issues/6),
+  [#14](https://github.com/AlexanderSlokov/kuberina/issues/14))
+  The `kuberina-forge in` example placed its flags after the source paths. The Go flag
+  parser stops at the first source, so the command exited with "nothing to do" and wrote
+  no IR. The example now puts flags first, and the README says why. The feature list no
+  longer claims that Kuberina injects `nodeSelector`, affinity, and toleration rules into
+  manifests: `kuberina-forge out` adds one required `nodeAffinity` per workload, and that
+  is what the README now states. A *Before you begin* section lists the tools each
+  `make` target needs, including `uv` for the inspector, benchmark, and research targets,
+  which the README had not mentioned. A *What Kuberina is not* section states that
+  Kuberina does not replace `kube-scheduler`, connect to a cluster, scale workloads, or
+  re-plan by itself. The README follows the Kubernetes documentation style guide:
+  second person, present tense, sentence-case headings, and no unmeasured performance
+  claims. The one runtime figure it quotes, 185 seconds for MSC Irina, cites its session
+  record. The licensing text is unchanged.
+
+## [0.3.0] - 2026-11-01
+
 ### Added
 - **`kuberina-forge`, the Go frontend and linker, is real.** The repository root no
   longer holds a seven-line stub; `forge/` holds a working CLI with two commands.
