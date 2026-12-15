@@ -1,6 +1,6 @@
 # Kuberina
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21582492.svg)](https://doi.org/10.5281/zenodo.21582492)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21582491.svg)](https://doi.org/10.5281/zenodo.21582491)
 
 Kuberina is a command-line tool. It plans where Pods run in a heterogeneous Kubernetes
 cluster before you deploy them. It reads your node inventory and your workload
