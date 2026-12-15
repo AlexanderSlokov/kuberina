@@ -135,7 +135,13 @@ research-generate-testdata:
 # --- Pipelines -------------------------------------------------------------
 
 # Every test suite in the repository, one command (AGENTS.md, Tests).
-test: forge-test solver-test inspector-test bench-test
+test: forge-test solver-test inspector-test bench-test paper-test
+
+paper-figures:
+	uv run --with matplotlib python docs/references/paper/build_figures.py
+
+paper-test:
+	uv run --with matplotlib --with pytest pytest -q docs/references/paper/test_paper_figures.py
 
 full-pipeline: ## Generate testdata -> solve -> inspect -> prove
 	@echo "=> Generating 8D testdata..."
@@ -158,4 +164,4 @@ full-pipeline: ## Generate testdata -> solve -> inspect -> prove
 	solver-build solver-test solver-clippy solver-lint solver-fmt \
 	solver-homelab solver-irina solver-irina-headroom-20 \
 	inspector-test inspector-run bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
-	research-homelab research-irina research-generate-testdata full-pipeline test
+	paper-figures paper-test research-homelab research-irina research-generate-testdata full-pipeline test

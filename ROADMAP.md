@@ -118,6 +118,10 @@ published results of the Alibaba team.
     GA. **Done.** The GA lost in arrival sequence. The Founder kept the GA
     ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)) and reports Phase 1
     alone next to Phase 1 with the GA on the snapshot experiments.
+  - *White paper v2 preprint (`docs/references/PAPER.md`, `docs/references/PAPER.pdf`):*
+    Replace non-scholarly citations with peer-reviewed references, state the algebraic
+    properties of the v0.4.0 objective function, generate vector figures from recorded
+    benchmark outputs, and compile a two-column LaTeX PDF for Zenodo v2. **Done.**
   - *Later traces:* `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
 
 [ ] **Memory safety and clearer names** ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28)).

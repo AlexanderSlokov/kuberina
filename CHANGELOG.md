@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Reproducible vector figure pipeline and two-column LaTeX source for White Paper v2**
+  (`docs/references/paper/`, `Makefile` targets `paper-figures` and `paper-test`). Four
+  publication vector figures (`.pdf` and `.svg`) build directly from the recorded v0.4.0
+  Alibaba GPU trace logs and compile into [`docs/references/PAPER.pdf`](docs/references/PAPER.pdf).
+- **Independent `inspector.py` verification record for the `7da3068` MSC Irina blueprint**
+  (`docs/references/sessions/2026-12-15-paper-v2-audit.md`). The validator confirms 0 hard
+  violations across all eight resource dimensions and selectors and 566 soft affinity
+  violations, matching the solver scorecard.
+
+### Changed
+- **Academic preprint v2 rewrite of [`docs/references/PAPER.md`](docs/references/PAPER.md)
+  and [`docs/references/PAPER.pdf`](docs/references/PAPER.pdf)** (Zenodo DOI
+  `10.5281/zenodo.21582492`). Replaced non-scholarly web links with 26 peer-reviewed and
+  primary specification citations, added the algebraic analysis of `f_frag` and the exact
+  MIP variable-scale boundary (`> 7.1 × 10^7` binary variables), removed internal file-log
+  jargon from the prose, embedded the four SVG vector figures, and updated authorship and
+  v1-to-v2 revision disclosures to ACM/IEEE standards.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
