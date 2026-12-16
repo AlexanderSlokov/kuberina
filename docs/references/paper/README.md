@@ -2,7 +2,7 @@
 
 This folder holds the reproducible figure scripts and two-column LaTeX source for
 [`docs/references/PAPER.md`](../PAPER.md) and [`docs/references/PAPER.pdf`](../PAPER.pdf)
-(Preprint Version 2, Zenodo DOI `10.5281/zenodo.21582492`).
+(Preprint Version 3, Zenodo Concept DOI `10.5281/zenodo.21582491`).
 
 ## Files
 

@@ -4,7 +4,7 @@
 >
 > **Affiliation:** Independent Researcher, Ho Chi Minh City, Vietnam
 >
-> **Date:** 15 December 2026 · **Preprint Version 2** ([DOI: 10.5281/zenodo.21582492](https://doi.org/10.5281/zenodo.21582492))
+> **Date:** 16 December 2026 · **Preprint Version 3**
 
 ---
 
@@ -97,7 +97,7 @@ Kuberina packs against Kubernetes `requests` rather than `limits`. Matching `req
 
 For each node $n_j \in \mathcal{N}$ and constrained dimension $r \in \mathcal{R}$ (unconstrained dimensions default to $+\infty$):
 
-$$C_j^r = C_{j,\text{raw}}^r - \sum_{d \in \mathcal{D}} \mathbb{1}[\text{eligible}(d, n_j)] \cdot \text{res}_d^r$$
+$$C_j^r = C_{j,\text{raw}}^r - \sum_{d \in \mathcal{D}} \mathbf{1}[\text{eligible}(d, n_j)] \cdot \text{res}_d^r$$
 
 DaemonSet GPU reservations reduce aggregate $C_j^{\text{gpu}}$ without occupying discrete `gpuDevices` slots. When an operator specifies `--headroom h` ($h \in [0, 100)$), the solver optimizes against reserved capacities $\tilde{C}_j^r = (1 - h/100) C_j^r$, while final hardware feasibility is verified against both $\tilde{C}_j^r$ and physical net capacities $C_j^r$.
 
@@ -125,7 +125,7 @@ $$\min F(\mathbf{s}) = \Phi_{\text{hard}}(\mathbf{s}) + w_{\text{node}} f_{\text
 
 with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 2$, and $w_{\text{spread}} = 3$:
 
-- **$f_{\text{nodes}}(\mathbf{s}) = \sum_{j=1}^m y_j$:** Number of active nodes ($y_j = \mathbb{1}[\exists i: s_i = j]$).
+- **$f_{\text{nodes}}(\mathbf{s}) = \sum_{j=1}^m y_j$:** Number of active nodes ($y_j = \mathbf{1}[\exists i: s_i = j]$).
 - **$f_{\text{frag}}(\mathbf{s})$:** Sum of unused finite capacities across active nodes plus partial-card stranded GPU capacity:
   $$f_{\text{frag}}(\mathbf{s}) = \sum_{j:\, y_j = 1} \sum_{r \in \mathcal{R}_c} \left(C_j^r - \sum_{i:\, s_i = j} \text{req}_i^r\right) + \sum_{j:\, y_j = 1} \text{stranded\_gpu}_j(\mathbf{s})$$
   where $\mathcal{R}_c \subseteq \mathcal{R}$ is the subset of finite-capacity dimensions and $\text{stranded\_gpu}_j(\mathbf{s})$ sums remaining milli-GPU (converted to GPU units) across partially occupied discrete cards ($0 < \text{free}_{j,d} < 1{,}000$ mGPU), penalizing fractional splits across multiple physical cards.
@@ -211,7 +211,7 @@ Table 3 compares full packing before and after enabling capacity-safe GA relocat
 
 **Table 3: MSC Irina 8-dimensional placement results (620 nodes, 2,714 Pods, 29 affinity/anti-affinity rules).**
 
-| Metric | Full Packing (Unchecked Moves) | Full Packing (Capacity-Safe GA) | 20% Headroom (`--headroom 20`) | Selector-Aware Random (10,000 trials) |
+| Metric | Full Packing (Unchecked Moves) | Full Packing (Capacity-Safe GA) | 20% Headroom (`--headroom 20`, Unchecked) | Selector-Aware Random (10,000 trials) |
 |:---|---:|---:|---:|---:|
 | Pods placed | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 (100%) | 2,714 / 2,714 |
 | Hard violations (`inspector`, all 8 dims + selectors) | **0** | **0** | **0** | 378 min (439.6 ± 16.0) |
@@ -278,7 +278,7 @@ Table 4 and Figure 3 report mean consolidation results across seeds 42 to 45 (`n
 
 ![Figure 4: Alibaba 130% overload held-out test set allocation and Phase 2 GA convergence trajectory.](paper/figures/fig4_alibaba_overload.svg)
 
-*Figure 4: Alibaba `cluster-trace-gpu-v2023` at 130% GPU demand across held-out test seeds 43–51 (`n = 9`). (a) Sub-second offline Phase 1 BFD recovers +2.05 percentage points over online FGD, and Phase 2 GA reaches 99.28% ± 0.04% physical GPU allocation. (b) Generation-by-generation GA trajectory extracted from the nine held-out test runs.*
+*Figure 4: Alibaba `cluster-trace-gpu-v2023` at 130% GPU demand across held-out test seeds 43–51 (`n = 9`). (a) Sub-second offline Phase 1 BFD recovers +2.04 percentage points over online FGD, and Phase 2 GA reaches 99.28% ± 0.04% physical GPU allocation. (b) Generation-by-generation GA trajectory extracted from the nine held-out test runs.*
 
 Table 5 and Figure 4 report the 130% overload results, isolating calibration seed 42 from the summary statistics over held-out test seeds 43 to 51 (`n = 9`, sample standard deviation with $n - 1 = 8$).
 
@@ -303,7 +303,7 @@ Table 5 and Figure 4 report the 130% overload results, isolating calibration see
 **Analysis of the 130% overload frontier:**
 
 1. **Zero calibration leakage and arrival-order independence:** Held-out test performance (`97.45%` Phase 1, `99.28%` Phase 1 + GA) matches and slightly exceeds calibration seed 42 (`97.30%`, `99.24%`). Removing `arrival` fields from `seed42` produces a byte-for-byte identical 463,362-byte blueprint.
-2. **Additive contribution of both solver phases:** Phase 1 device-aware BFD recovers **+2.05 percentage points (+126.9 physical GPUs)** above online FGD in **0.61 s** by steering whole-GPU low-CPU Pods onto 8-GPU servers before placing CPU-only Pods. Phase 2 GA then recovers an additional **+1.84 percentage points (+114.2 physical GPUs)** via capacity-safe crossover, CPU-blocker eviction trades, and fractional `gpuMilli` pairing — packing **6,167.50 of 6,212 GPUs (99.28%)** and leaving only **44.50 GPUs unallocated** across 1,213 heterogeneous servers.
+2. **Additive contribution of both solver phases:** Phase 1 device-aware BFD recovers **+2.04 percentage points (+126.9 physical GPUs)** above online FGD in **0.61 s** by steering whole-GPU low-CPU Pods onto 8-GPU servers before placing CPU-only Pods. Phase 2 GA then recovers an additional **+1.84 percentage points (+114.2 physical GPUs)** via capacity-safe crossover, CPU-blocker eviction trades, and fractional `gpuMilli` pairing — packing **6,167.50 of 6,212 GPUs (99.28%)** and leaving only **44.50 GPUs unallocated** across 1,213 heterogeneous servers.
 3. **Strict scope boundary (offline snapshot vs. online arrival order):** This +3.88 percentage-point gain (+241.1 GPUs) quantifies the value of **batching workloads into a pre-deployment snapshot**, not a replacement for online Pod-by-Pod scheduling. When constrained to admit a strict arrival-order prefix without skipping blocking Pods (`--admission in-order`), online FGD reached arrival index 7,885 before its first rejection on seed 42, outperforming both Kuberina's in-order walk (index 7,775) and arrival-prefix GA (indices 7,537–7,666), while Phase 2 GA requires ~29.6 minutes per 10,820-Pod overload solve. Kuberina is therefore a pre-deployment batch capacity planner rather than a real-time admission scheduler.
 
 ---
@@ -337,7 +337,7 @@ Across both the 8-dimensional synthetic MSC Irina benchmark (620 nodes, 2,714 Po
 
 ## 9. Artifact Availability and Reproducibility
 
-All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), Kuberina IR v1 specifications (`docs/references/ir-v1.md`), figure-generation scripts (`docs/references/paper/`), synthetic datasets, raw benchmark logs (`docs/plans/benchmarks/`), and provenance session records (`docs/references/sessions/`) are openly available under the **GNU Affero General Public License v3.0 (AGPLv3)** at [https://github.com/AlexanderSlokov/kuberina](https://github.com/AlexanderSlokov/kuberina) and archived on Zenodo ([DOI: 10.5281/zenodo.21582492](https://doi.org/10.5281/zenodo.21582492)). Table 6 maps each empirical result in this paper to its exact repository provenance.
+All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), Kuberina IR v1 specifications (`docs/references/ir-v1.md`), figure-generation scripts (`docs/references/paper/`), synthetic datasets, raw benchmark logs (`docs/plans/benchmarks/`), and provenance session records (`docs/references/sessions/`) are openly available under the **GNU Affero General Public License v3.0 (AGPLv3)** at [https://github.com/AlexanderSlokov/kuberina](https://github.com/AlexanderSlokov/kuberina) and archived on Zenodo under Concept DOI [10.5281/zenodo.21582491](https://doi.org/10.5281/zenodo.21582491) (resolving to the latest version). Table 6 maps each empirical result in this paper to its exact repository provenance.
 
 **Table 6: Reproducibility mapping from reported tables and figures to repository commits and session records.**
 
@@ -356,9 +356,9 @@ All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), Kube
 
 **Author Contributions:** Dinh Tan Dung conceived the system architecture, formulated the mathematical model and experimental design (including the no-leakage two-regime Alibaba trace evaluation protocol), audited all empirical measurements and independent verifier outputs, and authored and revised the manuscript, assuming full scientific accountability for all reported claims.
 
-**Declaration of AI-Assisted Tooling:** In accordance with ACM and IEEE disclosure standards for generative AI technologies, the author acknowledges Anthropic Claude and Google Gemini as software engineering and research automation assistants used under direct human specification and verification to implement Rust (`kuberina-solver`), Go (`kuberina-forge`), and Python (`inspector`, `bench/`) components, execute benchmark harnesses, and assist with Simplified Technical English editing and LaTeX typesetting.
+**Declaration of AI-Assisted Tooling:** In accordance with ACM and IEEE disclosure standards for generative AI technologies, the author acknowledges Anthropic Claude and Google Gemini as software engineering and research automation assistants used under direct human specification and verification to implement Rust (`kuberina-solver`), Go (`kuberina-forge`), and Python (`inspector`, `bench/`) components, execute benchmark harnesses, and assist with paper editing and LaTeX typesetting.
 
-**Revision Note (Preprint Version 1 $\to$ Version 2):** Version 2 supersedes the initial Zenodo v1 draft (`10.5281/zenodo.21582492`) to reflect Kuberina v0.4.0. Specifically, v2 (i) introduces the three-component Kuberina IR v1 toolchain (`kuberina-forge`, `kuberina-solver`, `inspector`), (ii) corrects the MSC Irina evaluation (§5) after resolving a legacy flat-schema bug in which v1's 14,258 Pod-level affinity entries went unread, verifying all blueprints — including the capacity-safe GA run (`7da3068`) — via `inspector`, (iii) adds per-card fractional GPU modeling (`gpuDevices`, `gpuMilli`), device-aware BFD, capacity-safe crossover, and CPU-blocker eviction trades, and (iv) adds the two-regime production trace evaluation on Alibaba `cluster-trace-gpu-v2023` (§6).
+**Revision Note (Preprint Versions 1 $\to$ 3):** Version 2 ([DOI: 10.5281/zenodo.25247440](https://doi.org/10.5281/zenodo.25247440)) superseded the initial Zenodo v1 draft ([DOI: 10.5281/zenodo.21582492](https://doi.org/10.5281/zenodo.21582492)) to reflect Kuberina v0.4.0: (i) introducing the three-component Kuberina IR v1 toolchain (`kuberina-forge`, `kuberina-solver`, `inspector`), (ii) correcting the MSC Irina evaluation (§5) after resolving a legacy flat-schema bug in which v1's 14,258 Pod-level affinity entries went unread, verifying all blueprints — including the capacity-safe GA run (`7da3068`) — via `inspector`, (iii) adding per-card fractional GPU modeling (`gpuDevices`, `gpuMilli`), device-aware BFD, capacity-safe crossover, and CPU-blocker eviction trades, and (iv) adding the two-regime production trace evaluation on Alibaba `cluster-trace-gpu-v2023` (§6). Version 3 removes the version-specific DOI from the title block and standardizes archival references on the permanent Zenodo Concept DOI ([10.5281/zenodo.21582491](https://doi.org/10.5281/zenodo.21582491)) alongside the v1 and v2 version identifiers.
 
 ---
 
@@ -400,7 +400,7 @@ All source code (`forge/`, `solver/`, `inspector/`, `bench/`, `research/`), Kube
 
 [18] J. van Twiller, A. Sivertsen, D. Pacino, and R. M. Jensen, "Literature Survey on the Container Stowage Planning Problem," *arXiv preprint arXiv:2307.07573*, 2023.
 
-[19] Z. Wang, H. Hu, M. Yuan, and Y. Zhang, "Many-Objective Container Stowage Optimization Based on Improved NSGA-III," *Journal of Marine Science and Engineering*, vol. 10, no. 4, Art. no. 517, Apr. 2022, doi: 10.3390/jmse10040517.
+[19] Y. Wang, G. Shi, and K. Hirayama, "Many-Objective Container Stowage Optimization Based on Improved NSGA-III," *Journal of Marine Science and Engineering*, vol. 10, no. 4, Art. no. 517, Apr. 2022, doi: 10.3390/jmse10040517.
 
 [20] V.-I. Luca and M. Eraşcu, "SAGE — A Tool for Optimal Deployments in Kubernetes Clusters," *arXiv preprint arXiv:2307.06318*, 2023.
 

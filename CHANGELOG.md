@@ -18,13 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   violations, matching the solver scorecard.
 
 ### Changed
-- **Academic preprint v2 rewrite of [`docs/references/PAPER.md`](docs/references/PAPER.md)
-  and [`docs/references/PAPER.pdf`](docs/references/PAPER.pdf)** (Zenodo DOI
-  `10.5281/zenodo.21582492`). Replaced non-scholarly web links with 26 peer-reviewed and
-  primary specification citations, added the algebraic analysis of `f_frag` and the exact
-  MIP variable-scale boundary (`> 7.1 × 10^7` binary variables), removed internal file-log
-  jargon from the prose, embedded the four SVG vector figures, and updated authorship and
-  v1-to-v2 revision disclosures to ACM/IEEE standards.
+- **Academic preprint v2 and v3 updates of [`docs/references/PAPER.md`](docs/references/PAPER.md)
+  and [`docs/references/PAPER.pdf`](docs/references/PAPER.pdf)** (Zenodo Concept DOI
+  `10.5281/zenodo.21582491`; v2 DOI `10.5281/zenodo.25247440`). Replaced non-scholarly web
+  links with 26 peer-reviewed and primary specification citations, added the algebraic
+  analysis of `f_frag` and the exact MIP variable-scale boundary (`> 7.1 × 10^7` binary
+  variables), removed internal file-log jargon from the prose, embedded the four SVG vector
+  figures, updated authorship and revision disclosures to ACM/IEEE standards, and removed the
+  version-specific DOI from the paper header in v3.
 
 ## [0.4.0] - 2026-12-02
 

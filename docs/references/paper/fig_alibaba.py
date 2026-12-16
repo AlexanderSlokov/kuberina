@@ -89,12 +89,12 @@ def _annotate_freed_servers(
         delta = summary.kuberina_nodes_mean[idx] - summary.fgd_nodes_mean[idx]
         y_pos = summary.kuberina_nodes_mean[idx] + 18.0
         ax.text(
-            x_pos + bar_w,
+            x_pos + bar_w + 0.03,
             y_pos,
-            f"{delta:.0f}",
+            f"-{abs(delta) + 1e-9:.1f}",
             ha="center",
             va="bottom",
-            fontsize=6.8,
+            fontsize=6.4,
             fontweight="bold",
             color=palette.navy,
         )

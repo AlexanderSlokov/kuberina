@@ -14,14 +14,18 @@
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
 
-\setlength{\bibsep}{2.5pt}
+\setlength{\bibsep}{2.0pt}
+\renewcommand{\bibfont}{\small}
+\setlength{\textfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
 \setlist[itemize]{leftmargin=1.35em,itemsep=2pt,topsep=3pt}
 \setlist[enumerate]{leftmargin=1.55em,itemsep=2pt,topsep=3pt}
 
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\footnotesize\textit{Kuberina: Offline Pre-Deployment Combinatorial Placement for Kubernetes}}
-\fancyhead[R]{\footnotesize\textit{Preprint v2 $\cdot$ Zenodo DOI: 10.5281/zenodo.21582492}}
+\fancyhead[R]{\footnotesize\textit{Preprint v3 $\cdot$ 16 December 2026}}
 \fancyfoot[C]{\footnotesize\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 
@@ -32,7 +36,7 @@
   \small Independent Researcher, Ho Chi Minh City, Vietnam\\
   \small ORCID: \href{https://orcid.org/0009-0003-1374-7525}{0009-0003-1374-7525} \quad|\quad Repository: \href{https://github.com/AlexanderSlokov/kuberina}{github.com/AlexanderSlokov/kuberina}
 }
-\date{\small 15 December 2026 \quad$\cdot$\quad Preprint Version 2 (\href{https://doi.org/10.5281/zenodo.21582492}{DOI: 10.5281/zenodo.21582492})\vspace{-0.8em}}
+\date{\small 16 December 2026 \quad$\cdot$\quad Preprint Version 3\vspace{-0.8em}}
 
 \begin{document}
 \maketitle
@@ -111,7 +115,7 @@ Kuberina packs against Kubernetes \texttt{requests} rather than \texttt{limits},
 
 \paragraph{Phase~0 Deduction and Headroom.} For each node $n_j \in \mathcal{N}$ and finite dimension $r \in \mathcal{R}$ (unconstrained dimensions default to $+\infty$):
 \begin{equation}
-C_j^r = C_{j,\text{raw}}^r - \sum_{d \in \mathcal{D}} \mathbb{1}[\text{eligible}(d, n_j)] \cdot \text{res}_d^r
+C_j^r = C_{j,\text{raw}}^r - \sum_{d \in \mathcal{D}} \mathbf{1}[\text{eligible}(d, n_j)] \cdot \text{res}_d^r
 \end{equation}
 DaemonSet GPU reservations reduce aggregate $C_j^{\text{gpu}}$ without occupying discrete \texttt{gpuDevices} slots. Under \texttt{-{}-headroom} $h \in [0, 100)$, the optimizer plans against reserved capacities $\tilde{C}_j^r = (1 - h/100)C_j^r$, while final feasibility is checked against both $\tilde{C}_j^r$ and physical net capacities $C_j^r$.
 
@@ -137,7 +141,7 @@ To guide evolutionary search across soft preferences, the solver minimizes a sca
 &\quad + w_{\text{aff}} f_{\text{aff}}(\mathbf{s}) + w_{\text{var}} f_{\text{var}}(\mathbf{s}) \nonumber\\
 &\quad + w_{\text{spread}} f_{\text{spread}}(\mathbf{s}) + f_{\text{unplaced}}(\mathbf{s})
 \end{align}
-with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 2$, and $w_{\text{spread}} = 3$. Here $f_{\text{nodes}}(\mathbf{s}) = \sum_{j=1}^m y_j$ counts active nodes ($y_j = \mathbb{1}[\exists i: s_i = j]$); $f_{\text{aff}}$ counts unmet node-domain \texttt{affinity} entries plus co-located \texttt{antiAffinity} Pod pairs; $f_{\text{var}}$ is active-node CPU utilization sample variance; and $f_{\text{spread}}$ sums $\max(0, \text{skew} - \text{maxSkew})$ across \texttt{zone} and \texttt{rack} domains. Under \texttt{-{}-admission}, each unplaced Pod incurs $W_{\text{pod}} + W_{\text{gpu}} \cdot \text{req}_i^{\text{gpu}}$ with $W_{\text{pod}} = 2(w_{\text{node}} + w_{\text{frag}} C_{\max})$ and $W_{\text{gpu}} = 32{,}000\, W_{\text{pod}}$, guaranteeing that allocating even $0.001$ GPU ($1$ mGPU) strictly dominates zero-GPU Pod count. Final CLI classification rejects any solution with non-zero hard violations (\texttt{exit~1} hardware breach, \texttt{exit~2} headroom breach, \texttt{exit~0} feasible).
+with default weights $w_{\text{node}} = 10$, $w_{\text{frag}} = 1$, $w_{\text{aff}} = 5$, $w_{\text{var}} = 2$, and $w_{\text{spread}} = 3$. Here $f_{\text{nodes}}(\mathbf{s}) = \sum_{j=1}^m y_j$ counts active nodes ($y_j = \mathbf{1}[\exists i: s_i = j]$); $f_{\text{aff}}$ counts unmet node-domain \texttt{affinity} entries plus co-located \texttt{antiAffinity} Pod pairs; $f_{\text{var}}$ is active-node CPU utilization sample variance; and $f_{\text{spread}}$ sums $\max(0, \text{skew} - \text{maxSkew})$ across \texttt{zone} and \texttt{rack} domains. Under \texttt{-{}-admission}, each unplaced Pod incurs $W_{\text{pod}} + W_{\text{gpu}} \cdot \text{req}_i^{\text{gpu}}$ with $W_{\text{pod}} = 2(w_{\text{node}} + w_{\text{frag}} C_{\max})$ and $W_{\text{gpu}} = 32{,}000\, W_{\text{pod}}$, guaranteeing that allocating even $0.001$ GPU ($1$ mGPU) strictly dominates zero-GPU Pod count. Final CLI classification rejects any solution with non-zero hard violations (\texttt{exit~1} hardware breach, \texttt{exit~2} headroom breach, \texttt{exit~0} feasible).
 
 \paragraph{Algebraic structure of $f_{\text{frag}}$.} In v0.4.0, $f_{\text{frag}}$ sums unused finite capacities across active nodes $\mathcal{R}_c \subseteq \mathcal{R}$ plus partial-card stranded GPUs:
 \begin{align}
@@ -230,7 +234,7 @@ Our first evaluation tests 8-dimensional packing, Phase~0 DaemonSet deduction, \
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{Metric} & \textbf{Full (Unchecked)} & \textbf{Full (Cap.-Safe GA)} & \textbf{20\% Headroom} & \textbf{Random (10k trials)} \\
+\textbf{Metric} & \textbf{Full (Unchecked)} & \textbf{Full (Cap.-Safe GA)} & \textbf{20\% Headroom (Unchecked)} & \textbf{Random (10k trials)} \\
 \midrule
 Pods placed & 2,714 / 2,714 (100\%) & 2,714 / 2,714 (100\%) & 2,714 / 2,714 (100\%) & 2,714 / 2,714 \\
 Hard violations (\texttt{inspector}, 8D + sel.) & \textbf{0} & \textbf{0} & \textbf{0} & 378 min (439.6 $\pm$ 16.0) \\
@@ -283,16 +287,16 @@ To test external validity on real hardware ratios and fractional GPU demand, we 
 \textbf{Load} & \textbf{Metric} & \textbf{FGD (Online)} & \textbf{Best-Fit (Online)} & \textbf{Random ($n=3$)} & \textbf{Kuberina Ph1} & \textbf{Kuberina vs.\ FGD} \\
 \midrule
 \textbf{60\%} & Active GPU servers & 776.50 $\pm$ 6.76 & 943.00 $\pm$ 1.41 & 1,209.00 $\pm$ 2.00 & \textbf{548.00 $\pm$ 2.16} & \textbf{$-$228.50 ($-$29.4\%)} \\
-(4,964 Pods) & Stranded / Declined & 174.82 / 0 & 225.07 / 0 & 459.34 / 3.00 & 181.32 / \textbf{0} & $+$6.50 GPUs / 0 \\
+($\sim$4,964 Pods) & Stranded / Declined & 174.82 / 0 & 225.07 / 0 & 459.34 / 3.00 & 181.32 / \textbf{0} & $+$6.50 GPUs / 0 \\
 \midrule
 \textbf{70\%} & Active GPU servers & 902.75 $\pm$ 8.69 & 1,025.75 $\pm$ 1.26 & 1,212.00 $\pm$ 0.00 & \textbf{665.75 $\pm$ 5.12} & \textbf{$-$237.00 ($-$26.3\%)} \\
-(5,811 Pods) & Stranded / Declined & 201.12 / 0 & 259.37 / 0 & 491.62 / 7.33 & 278.37 / \textbf{0} & $+$77.25 GPUs / 0 \\
+($\sim$5,811 Pods) & Stranded / Declined & 201.12 / 0 & 259.37 / 0 & 491.62 / 7.33 & 278.37 / \textbf{0} & $+$77.25 GPUs / 0 \\
 \midrule
 \textbf{80\%} & Active GPU servers & 1,028.50 $\pm$ 2.52 & 1,108.00 $\pm$ 0.82 & 1,213.00 $\pm$ 0.00 & \textbf{758.25 $\pm$ 3.86} & \textbf{$-$270.25 ($-$26.3\%)} \\
-(6,635 Pods) & Stranded / Declined & 230.06 / 0 & 296.06 / 0 & 509.74 / 13.67 & 283.06 / \textbf{0} & $+$53.00 GPUs / 0 \\
+($\sim$6,635 Pods) & Stranded / Declined & 230.06 / 0 & 296.06 / 0 & 509.74 / 13.67 & 283.06 / \textbf{0} & $+$53.00 GPUs / 0 \\
 \midrule
 \textbf{90\%} & Active GPU servers & 1,155.75 $\pm$ 4.03 & 1,190.25 $\pm$ 0.50 & 1,213.00 $\pm$ 0.00 & \textbf{1,041.25 $\pm$ 0.96} & \textbf{$-$114.50 ($-$9.9\%)} \\
-(7,486 Pods) & Stranded / Declined & 259.30 / 0 & 330.05 / 0 & 498.15 / 190.00 & \textbf{233.30 / 0} & \textbf{$-$26.00 GPUs / 0} \\
+($\sim$7,486 Pods) & Stranded / Declined & 259.30 / 0 & 330.05 / 0 & 498.15 / 190.00 & \textbf{233.30 / 0} & \textbf{$-$26.00 GPUs / 0} \\
 \bottomrule
 \end{tabular}%
 }
@@ -304,7 +308,7 @@ Table~\ref{tab:consolidation} and Figure~\ref{fig:consolidation} show that acros
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.95\textwidth]{figures/fig4_alibaba_overload.pdf}
-\caption{Alibaba \texttt{cluster-trace-gpu-v2023} at 130\% GPU demand across held-out test seeds 43--51 ($n = 9$). (a) Sub-second offline Phase~1 BFD recovers $+$2.05 percentage points over online FGD, and Phase~2 GA reaches 99.28\% $\pm$ 0.04\% physical GPU allocation. (b) Generation-by-generation GA convergence band extracted from the nine held-out runs.}
+\caption{Alibaba \texttt{cluster-trace-gpu-v2023} at 130\% GPU demand across held-out test seeds 43--51 ($n = 9$). (a) Sub-second offline Phase~1 BFD recovers $+$2.04 percentage points over online FGD, and Phase~2 GA reaches 99.28\% $\pm$ 0.04\% physical GPU allocation. (b) Generation-by-generation GA convergence band extracted from the nine held-out runs.}
 \label{fig:overload}
 \end{figure*}
 
@@ -341,7 +345,7 @@ Table~\ref{tab:consolidation} and Figure~\ref{fig:consolidation} show that acros
 Table~\ref{tab:overload} and Figure~\ref{fig:overload} establish three findings:
 \begin{enumerate}
   \item \textbf{Zero calibration leakage:} Held-out test seeds 43--51 (\texttt{97.45\%} Phase~1, \texttt{99.28\%} Phase~1+GA) slightly exceed calibration seed~42 (\texttt{97.30\%}, \texttt{99.24\%}), and stripping \texttt{arrival} fields from seed~42 yields a byte-identical 463,362-byte blueprint.
-  \item \textbf{Additive phase contributions:} Phase~1 BFD recovers \textbf{$+$2.05 percentage points ($+$126.9 GPUs)} over online FGD in \textbf{0.61\,s} by steering whole-GPU low-CPU Pods onto 8-GPU servers before placing CPU-only Pods. Phase~2 GA recovers a further \textbf{$+$1.84 percentage points ($+$114.2 GPUs)} through capacity-safe crossover, CPU-blocker eviction trades, and fractional \texttt{gpuMilli} pairing---allocating \textbf{6,167.50 of 6,212 GPUs (99.28\%)} and leaving only \textbf{44.50 GPUs unused} across 1,213 servers.
+  \item \textbf{Additive phase contributions:} Phase~1 BFD recovers \textbf{$+$2.04 percentage points ($+$126.9 GPUs)} over online FGD in \textbf{0.61\,s} by steering whole-GPU low-CPU Pods onto 8-GPU servers before placing CPU-only Pods. Phase~2 GA recovers a further \textbf{$+$1.84 percentage points ($+$114.2 GPUs)} through capacity-safe crossover, CPU-blocker eviction trades, and fractional \texttt{gpuMilli} pairing---allocating \textbf{6,167.50 of 6,212 GPUs (99.28\%)} and leaving only \textbf{44.50 GPUs unused} across 1,213 servers.
   \item \textbf{Fair offline-vs.-online boundary:} This $+$3.88 percentage-point gain ($+$241.1 GPUs) measures the return on batching workloads into a pre-deployment snapshot. Under strict arrival-order prefix admission without skipping hard Pods (\texttt{-{}-admission in-order}), online FGD reached arrival index 7,885 before its first rejection on seed~42, beating Kuberina's in-order walk (7,775) and arrival-prefix GA (7,537--7,666), while Phase~2 GA takes $\sim$29.6\,min per overload solve. Kuberina complements runtime schedulers at pre-deployment time rather than replacing millisecond online admission.
 \end{enumerate}
 
@@ -354,13 +358,13 @@ Table~\ref{tab:overload} and Figure~\ref{fig:overload} establish three findings:
 
 \section{Conclusion and Artifact Availability}
 
-Kuberina demonstrates that decoupling Kubernetes manifest translation (\texttt{kuberina-forge}), two-phase combinatorial optimization (\texttt{kuberina-solver}), and zero-shared-code verification (\texttt{inspector}) across Kuberina IR v1 turns cluster placement into a deterministic, auditable pre-deployment artifact. Across synthetic 8-dimensional workloads (620 nodes, 2,714 Pods) and Alibaba's production GPU trace (1,213 servers, 6,212 GPUs), every Kuberina blueprint satisfies 100\% of hard capacity, per-card fractional GPU, and selector rules under independent verification, freeing \textbf{114.5--270.3 physical GPU servers} at 60\%--90\% load and raising 130\%-overload GPU allocation from \textbf{95.40\%} (online FGD) to \textbf{97.45\%} in 0.61\,s (Phase~1) and \textbf{99.28\%} (Phase~1+GA) across nine held-out test seeds.
+Kuberina demonstrates that decoupling Kubernetes manifest translation (\texttt{kuberina-forge}), two-phase combinatorial optimization (\texttt{kuberina-solver}), and zero-shared-code verification (\texttt{inspector}) across Kuberina IR v1 turns cluster placement into a deterministic, auditable pre-deployment artifact. Across synthetic 8-dimensional workloads (620 nodes, 2,714 Pods) and Alibaba's production GPU trace (1,213 servers, 6,212 GPUs), every Kuberina blueprint satisfies 100\% of hard capacity, per-card fractional GPU, and selector rules under independent verification, freeing \textbf{114.5--270.3 physical GPU servers} at 60\%--90\% load and raising 130\%-overload GPU allocation from \textbf{95.40\%} (online FGD) to \textbf{97.45\%} in 0.61\,s (Phase~1) and \textbf{99.28\%} (Phase~1+GA) across nine held-out test seeds. Future work targets dimensionless range-normalized objective weights with coordinated node-evacuation mutations, integer-indexed affinity lookups, full Kubernetes topology-key mapping, thousand-Pod distributed training gang benchmarks, and \texttt{p95}/\texttt{p99} observed-usage packing on production telemetry.
 
-\paragraph{Artifact Availability.} Source code, IR v1 schemas, figure scripts (\texttt{docs/references/paper/}), raw benchmark logs, and provenance session records (commits \texttt{096177e}, \texttt{7da3068}, \texttt{c15a04c}, \texttt{f4a8a88}, \texttt{6775cc4}, \texttt{480d16b}, \texttt{cdf532e}, and \texttt{71efda0}) are available under AGPLv3 at \url{https://github.com/AlexanderSlokov/kuberina} and archived at \href{https://doi.org/10.5281/zenodo.21582492}{DOI: 10.5281/zenodo.21582492}.
+\paragraph{Artifact Availability.} Source code, IR v1 schemas, figure scripts (\texttt{docs/references/paper/}), raw benchmark logs, and provenance session records (commits \texttt{096177e}, \texttt{7da3068}, \texttt{c15a04c}, \texttt{f4a8a88}, \texttt{6775cc4}, \texttt{480d16b}, \texttt{cdf532e}, and \texttt{71efda0}) are available under AGPLv3 at \url{https://github.com/AlexanderSlokov/kuberina} and archived on Zenodo under Concept DOI \href{https://doi.org/10.5281/zenodo.21582491}{10.5281/zenodo.21582491} (resolving to the latest version).
 
-\paragraph{Author Contributions and AI Disclosure.} Dinh Tan Dung conceived the system architecture, formulated the mathematical model and no-leakage evaluation protocol, audited all measurements and verifier outputs, and authored the manuscript, assuming full scientific accountability for all claims. Following ACM/IEEE generative AI disclosure standards, Anthropic Claude and Google Gemini were used under human specification and verification for Rust/Go/Python implementation, benchmark automation, Simplified Technical English editing, and LaTeX typesetting.
+\paragraph{Author Contributions and AI Disclosure.} Dinh Tan Dung conceived the system architecture, formulated the mathematical model and no-leakage evaluation protocol, audited all measurements and verifier outputs, and authored the manuscript, assuming full scientific accountability for all claims. Following ACM/IEEE generative AI disclosure standards, Anthropic Claude and Google Gemini were used under human specification and verification for Rust/Go/Python implementation, benchmark automation, paper editing, and LaTeX typesetting.
 
-\paragraph{Revision Note (v1 $\to$ v2).} Version~2 updates Zenodo v1 (\texttt{10.5281/zenodo.21582492}) to Kuberina v0.4.0: introducing the Kuberina IR v1 toolchain, correcting MSC Irina affinity reporting (\S\ref{sec:irina}) after fixing an unread legacy \texttt{pods:} block and verifying all blueprints via \texttt{inspector}, adding per-card fractional GPUs (\texttt{gpuDevices}, \texttt{gpuMilli}), device-aware BFD, capacity-safe crossover, and CPU-blocker trades, and adding the Alibaba \texttt{cluster-trace-gpu-v2023} evaluation (\S\ref{sec:alibaba}).
+\paragraph{Revision Note (v1 $\to$ v3).} Version~2 (\href{https://doi.org/10.5281/zenodo.25247440}{\texttt{10.5281/zenodo.25247440}}) superseded Zenodo v1 (\href{https://doi.org/10.5281/zenodo.21582492}{\texttt{10.5281/zenodo.21582492}}) to match Kuberina v0.4.0: introducing the Kuberina IR v1 toolchain, correcting MSC Irina affinity reporting (\S\ref{sec:irina}) after fixing an unread legacy \texttt{pods:} block and verifying all blueprints via \texttt{inspector}, adding per-card fractional GPUs (\texttt{gpuDevices}, \texttt{gpuMilli}), device-aware BFD, capacity-safe crossover, and CPU-blocker trades, and adding the Alibaba \texttt{cluster-trace-gpu-v2023} evaluation (\S\ref{sec:alibaba}). Version~3 removes the version-specific DOI from the header and standardizes archival links on the permanent Concept DOI (\href{https://doi.org/10.5281/zenodo.21582491}{\texttt{10.5281/zenodo.21582491}}).
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}
