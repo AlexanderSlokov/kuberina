@@ -135,22 +135,36 @@ two changes ship together, after the decision on #28.
   - *`--headroom` for growth only:* The flag keeps its rule. Its documentation says that
     it does not prevent OOM kills.
   - *Change the name of `kuberina-forge` to `kuberina-manifest`*
-    ([#30](https://github.com/AlexanderSlokov/kuberina/issues/30)).
+    ([#30](https://github.com/AlexanderSlokov/kuberina/issues/30); superseded by
+    [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md), which renames
+    the Go CLI to `kuberina` and the Rust binary to `kuberina-engine`).
 
-## Phase 3: Kalena interoperability (v0.5.0)
+## Phase 3: Unified Go CLI and ASD-STE100 command names (v0.5.0)
 
-**Goal:** Kuberina plans where work goes. Kalena gets back unused capacity at runtime.
-Each product ships independently. They exchange data through a documented contract.
+**Goal:** Make one Go binary (`kuberina`) the single user-facing CLI for Kuberina. Keep
+the Rust binary (`kuberina-engine`) strictly as an optimization engine that reads Kuberina
+IR and writes `blueprint.yaml`. Design specification:
+[RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (accepted).
 
-- **Shared Phase 0 capacity contract:** The two systems calculate the allocatable
-  capacity after DaemonSet overhead with the same rules. The `inspector/` component
-  checks the two systems.
-- **Runtime telemetry as `observed`:** Kuberina reads the usage statistics of Kalena
-  from a file.
-- **Re-planning on drift:** Operators set a threshold on the difference between request
-  and observed usage. When the difference is more than the threshold, a new plan starts
-  (PAPER §8.1).
-- **Divergence in the dashboard:** The inspector shows the divergence of each node next
-  to the utilization heatmap.
+- **Port `inspector` from Python to Go:** Move independent blueprint verification and
+  HTML dashboard generation into the Go CLI. Users no longer need Python or `uv` to
+  validate a blueprint. Python remains for `bench/` and `research/`.
+- **Strict boundary between Go and Rust:** The Go CLI owns every external workflow
+  (manifest conversion, validation, reports, and manifest output). The Rust binary knows
+  only Kuberina IR input and blueprint output.
+- **ASD-STE100 naming overhaul:** Rename the Go binary, the Rust binary, and all CLI
+  subcommands and flags to literal ASD-STE100 terms that state their exact function
+  without metaphors.
 
-**Non-goal:** One product made from the two. Each product continues to work alone.
+## Retired milestones
+
+### Kalena interoperability (retired 2026-12-17)
+
+Earlier versions of this roadmap included a Phase 3 milestone (`v0.5.0`) to connect
+Kuberina with Kalena. In that earlier plan, Kalena operated as a runtime cluster
+resource manager (a "Borg-at-home" system) that reclaimed unused capacity.
+
+Kuberina no longer has a roadmap to integrate with Kalena. The Kalena project changed
+its scope to a different task and no longer manages cluster capacity at runtime. The
+reviewed-artifact rule stays in effect: Kuberina reads files, writes files, and does not
+connect to a live cluster or start a new plan automatically.

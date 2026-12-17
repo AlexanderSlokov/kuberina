@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`docs/references/sessions/2026-12-15-paper-v2-audit.md`). The validator confirms 0 hard
   violations across all eight resource dimensions and selectors and 566 soft affinity
   violations, matching the solver scorecard.
+- **Accepted [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) for the
+  unified `kuberina` Go CLI, Go verifier port, `kuberina-engine` rename, and ASD-STE100
+  software text rule** (`ROADMAP.md`, `BACKLOG.md`, `AGENTS.md`). All user-facing CLI
+  output, `--help` strings, logs, and docstrings now follow ASD-STE100, with maritime
+  analogies restricted to `README.md` and `docs/references/PAPER.md`.
 
 ### Changed
 - **Academic preprint v2 and v3 updates of [`docs/references/PAPER.md`](docs/references/PAPER.md)
@@ -26,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variables), removed internal file-log jargon from the prose, embedded the four SVG vector
   figures, updated authorship and revision disclosures to ACM/IEEE standards, and removed the
   version-specific DOI from the paper header in v3.
+
+### Removed
+- **Kalena interoperability milestone (`ROADMAP.md` Phase 3) and stale `Appendix C.1`
+  citations** (`ROADMAP.md`, `BACKLOG.md`, `inspector/README.md`,
+  `docs/references/ir-v1.md`, `ADR-0001`, `ADR-0002`; closes D-4). Kalena moved to a
+  different project scope and is no longer a runtime cluster resource manager.
 
 ## [0.4.0] - 2026-12-02
 
@@ -327,8 +338,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It now holds only the Python reference implementation.
   - `inspector/` — the independent constraint validator and heatmap dashboard,
     promoted to a first-class component. It is cited in PAPER.md §6.5 as the external
-    validator behind every published result, and the Kalena interface contract
-    (Appendix C.1) depends on it to detect Phase 0 divergence between the two systems.
+    validator behind every published result.
   - `bench/` — MSC Irina testdata generation and the formal feasibility, quality, and
     significance proofs.
 - **Makefile targets realigned to component prefixes:** `solver-*`, `inspector-*`,

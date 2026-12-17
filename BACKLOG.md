@@ -47,9 +47,21 @@ for capacity and selectors.
 
 S-2 blocks this item: the IR has no syntax for these gangs yet.
 
+### B-3 — Move `alibaba-tune-sequence` out of the user CLI module
+
+**ROADMAP:** Phase 3 (v0.5.0) ·
+**RFC:** [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (`D-6`)
+
+`forge/cmd/alibaba-tune-sequence` is a benchmark tool for #24, not part of the user CLI.
+
+**Changes:** `forge/cmd/alibaba-tune-sequence/` → `bench/alibaba/cmd/alibaba-tune-sequence/`,
+`Makefile`, `bench/alibaba/adapter.py` (if paths reference `bin/alibaba-tune-sequence`).
+**Done when:** `alibaba-tune-sequence` builds and passes its tests from `bench/alibaba/`,
+and `forge/` (later `cli/`) contains only the user-facing CLI.
+
 ---
 
-## Intermediate representation and Kalena interoperability
+## Intermediate representation
 
 ### K-2 — Use the Kubernetes topology keys in topology spread
 
@@ -79,7 +91,7 @@ skew is 2. `docs/references/ir-v1.md` does not tell which keys are valid.
 ### K-1 — Optional `observed` usage block in the workload IR
 
 **Issue:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13) ·
-**ROADMAP:** Phase 1 (v0.3.0) for the schema, Phase 3 (v0.5.0) for the pairing
+**ROADMAP:** Phase 1 (v0.3.0)
 
 PAPER §8.1 names "No Runtime Feedback Loop" as a limitation. It asks operators to select
 a trigger for a new plan, for example "event-driven (when utilization deviation exceeds a
@@ -132,17 +144,32 @@ check takes 0.765 ms of the 3.568 ms of one evaluation
 
 ---
 
-## Paper corrections (`docs/references/PAPER.md`)
+## Engine rename and ASD-STE100 output (`solver/` → `engine/`)
 
-Do these items last, by the rule at the top of this file.
+**ROADMAP:** Phase 3 (v0.5.0) ·
+**RFC:** [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (`D-1` to `D-4`, `D-7`)
 
-| ID | Task | Issue | Done when |
-|---|---|---|---|
-| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) now that `PAPER.md` §6 reports the instance and results of `2026-11-01-irina-with-affinity.md` and `2026-11-08-ga-moves-within-capacity.md` | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| E-1 | Rename `solver/` to `engine/` and `kuberina-solver` to `kuberina-engine`. Remove the `plan` subcommand, add `--out` (default `blueprint.yaml`), and rewrite all CLI output, `--help` strings, docstrings, and blueprint YAML banners to ASD-STE100 without maritime metaphors. | `solver/` → `engine/`, `engine/Cargo.toml`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `Makefile` | — | `kuberina-engine --infra ... --workloads ... --out blueprint.yaml` passes all unit tests, reproduces MSC Irina fitness values to the digit, and contains no maritime metaphors in CLI output or generated YAML. |
 
 ---
 
-## Documentation (`README.md`, `docs/DESIGN.md`, component READMEs)
+## Unified Go CLI and verifier (`forge/` → `cli/`, retiring `inspector/`)
+
+**ROADMAP:** Phase 3 (v0.5.0) ·
+**RFC:** [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (`D-1` to `D-7`)
+
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| C-1 | Extend Go IR types (`internal/ir`) to distinguish omitted unconstrained node capacities from `0.0`, support `arrival` on `Pod`, parse full IR v1 quantity strings, and lock schema conformance with golden tests against `docs/references/ir-v1.md`. | `forge/internal/ir/` | B-3 | Golden tests cover every field, unit, default, and unknown-field error in `docs/references/ir-v1.md`. |
+| C-2 | Port independent constraint verification and HTML heatmap rendering to Go (`internal/check`): Phase 0 DaemonSet subtraction, 8-dimension capacity, `nodeSelector`, exhaustive memoized `gpuDevices` search, Kubernetes-semantics affinity counting, and `in-order` / `free` admission checks. | `forge/internal/check/` | C-1 | Unit tests cover every check independently of `engine/`, and all HTML and console labels follow ASD-STE100. |
+| C-3 | Verify parity of Go `internal/check` against Python `inspector/` on MSC Irina, the 16 Alibaba consolidation blueprints, and the 20 Alibaba overload blueprints; then delete `inspector/`. | `inspector/` (deleted), `Makefile` | C-2 | Recorded parity check confirms zero differences in verdicts and violation counts across all 37 blueprints, `inspector/` is removed, and `make test` passes without Python for CLI verification. |
+| C-4 | Rename `forge/` to `cli/` (`bin/kuberina`) and expose the four ASD-STE100 commands: `convert`, `solve` (invoking `kuberina-engine` and running `check` automatically by default), `check` (with optional `--html`), and `render` (using `--blueprint`). | `forge/` → `cli/`, `Makefile` | B-3, C-3, E-1 | `bin/kuberina` implements `convert`, `solve`, `check`, and `render` with ASD-STE100 `--help` and output strings; `kuberina solve` fails if post-solve `check` detects a violation; `make test` passes. |
+
+---
+
+## Documentation (`README.md`, `docs/DESIGN.md`, tutorials, ADRs)
 
 ### D-2 — Close the question of requests or limits
 
@@ -173,13 +200,24 @@ pack against them. Use them to report the burst exposure of each node:
 `Σ(limit − request)` over the Pods on the node. This tells an operator which nodes have
 the most runtime overcommit. The packing model does not change.
 
-### D-4 — Correct the citation to `Appendix C.1`
+### D-5 — Update user documentation and ADRs for `kuberina` and `kuberina-engine`
 
-`inspector/README.md:13` and `CHANGELOG.md:23` refer to "the Kalena interface contract
-(Appendix C.1)" in `PAPER.md`. The paper has ten numbered sections and no appendices.
+**ROADMAP:** Phase 3 (v0.5.0) · **Depends on:** C-4, E-1 ·
+**RFC:** [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md)
 
-By the proof-of-work rule, the citation is incorrect, and the paper is correct. Remove
-the reference, or write the appendix. You can write the appendix only after the Kalena
-contract exists. That is Phase 3 work.
+**Changes:** `README.md`, `docs/tutorials/plan-your-first-cluster.md`,
+`docs/references/ir-v1.md`, `docs/explanation/adr/`.
+**Done when:** Every command example in `README.md` and the tutorial runs cleanly with
+`kuberina` (`convert`, `solve`, `check`, `render`) and `blueprint.yaml`, and no user
+workflow requires Python or `uv`.
 
-**Done when:** The citation refers to a section that exists, or the citation is removed.
+---
+
+## Paper corrections (`docs/references/PAPER.md`)
+
+Do these items last, by the rule at the top of this file.
+
+| ID | Task | Issue / Depends on | Done when |
+|---|---|---|---|
+| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) now that `PAPER.md` §6 reports the instance and results of `2026-11-01-irina-with-affinity.md` and `2026-11-08-ga-moves-within-capacity.md` | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
+| P-2 | Update toolchain component names in `PAPER.md` and `docs/references/paper/` (`kuberina` Go CLI with integrated Go verifier, `kuberina-engine` Rust core) after the RFC-0002 implementation ships | Depends on C-4, E-1, D-5 | `PAPER.md` and `PAPER.pdf` match the shipped `cli/` and `engine/` repository layout and pass `make paper-test` |

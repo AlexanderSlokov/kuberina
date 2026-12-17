@@ -245,8 +245,8 @@ every member on one node. Both were reachable only from unit tests before IR v1
 ### 3.3 Observed usage
 
 Optional, additive, and **not read by the packing model** in this release. It exists so
-that a producer of usage telemetry — Kalena, a Prometheus export, VPA recommendations,
-a `kubectl top` snapshot — can record steady state on the same terms as every other
+that a producer of usage telemetry — a Prometheus export, VPA recommendations, or a
+`kubectl top` snapshot — can record steady state on the same terms as every other
 input: a file the operator reviews, never an endpoint the planner polls.
 
 ```yaml
