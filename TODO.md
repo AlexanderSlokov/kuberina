@@ -1,7 +1,11 @@
-# TODO
+# TODO (Archived — issue #24 branch scratchpad)
 
-This page tells the Founder and the next agent what to do next on the branch
-`24-challenge-alibaba`. The branch is for
+> [!NOTE]
+> **Archived after `v0.4.0` (2026-12-02).** Branch `24-challenge-alibaba` is merged. Do
+> not pick new tasks from this file. Use **[ROADMAP.md](ROADMAP.md)** for release
+> milestones and **[BACKLOG.md](BACKLOG.md)** for the active dependency-ordered task queue.
+
+This page recorded the work order on branch `24-challenge-alibaba` for
 [issue #24](https://github.com/AlexanderSlokov/kuberina/issues/24).
 
 > [!IMPORTANT]

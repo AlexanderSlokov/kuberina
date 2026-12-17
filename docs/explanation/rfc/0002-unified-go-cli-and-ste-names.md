@@ -300,24 +300,33 @@ strictly to `README.md` and `docs/references/PAPER.md`.
    kuberina-engine --infra infra.yaml --workloads workloads.yaml --out blueprint.yaml [--headroom 20] [--admission free|in-order] [--no-ga] [--no-repair]
    ```
 
-### Planned implementation order (for `BACKLOG.md` upon approval)
+### Planned implementation order (recorded in `BACKLOG.md`)
 
-1. **Move benchmark helper:** Move `forge/cmd/alibaba-tune-sequence` into
-   `bench/alibaba/` and update `Makefile` benchmark targets.
-1. **Extend Go IR types and build `internal/check`:** Add omitted-vs-zero capacity
-   handling and `arrival` to Go IR types; port Phase 0 deduction, 8-dimension capacity,
-   `nodeSelector`, exhaustive GPU device search, affinity counting, admission checks, and
-   HTML heatmap generation to Go.
-1. **Verify parity against Python `inspector/`:** Prove identical verdicts and violation
-   counts across MSC Irina and all 36 recorded Alibaba blueprints (`exp1-consolidation`
-   and `exp2-overload`), then remove `inspector/`.
-1. **Rename `solver/` → `engine/` (`kuberina-engine`):** Remove the `plan` subcommand, add
-   `--out` (default `blueprint.yaml`), and rewrite all CLI strings, `--help` text,
-   blueprint YAML banners, and docstrings to ASD-STE100.
-1. **Rename `forge/` → `cli/` (`kuberina`):** Expose `convert`, `solve` (with automatic
-   post-solve `check`), `check`, and `render` using ASD-STE100 help and output strings.
-1. **Update `AGENTS.md`, `Makefile`, tutorials, and documentation:** Add the ASD-STE100
-   CLI output rule to `AGENTS.md`, update `README.md` and
-   `docs/tutorials/plan-your-first-cluster.md`, and issue a new ADR if needed.
-1. **Update `docs/references/PAPER.md` last:** Follow the `AGENTS.md` proof-of-work rule
-   and update toolchain names in the paper only after every step above passes `make test`.
+1. **`B-3` — Move benchmark helper:** Move `forge/cmd/alibaba-tune-sequence` into
+   `bench/alibaba/cmd/alibaba-tune-sequence` while keeping the built binary at
+   `bin/alibaba-tune-sequence`.
+1. **`E-1` — Rename `solver/` → `engine/` (`kuberina-engine`):** Remove the `plan`
+   subcommand, add `--out` (default `blueprint.yaml`), rewrite all Rust CLI strings,
+   `--help` text, blueprint YAML banners, and docstrings to ASD-STE100, and update
+   `Makefile` and `bench/` paths (`solver/` → `engine/`, `kuberina_solution.yaml` →
+   `blueprint.yaml`).
+1. **`C-1` — Rename `forge/` → `cli/` (`bin/kuberina`) first:** Rename `in` → `convert`
+   and `out` → `render` (`--blueprint`) and rewrite existing Go CLI strings to ASD-STE100
+   *before* adding new Go packages, so import paths (`.../cli/internal/...`) are written
+   once.
+1. **`C-2` — Extend `cli/internal/ir`:** Distinguish omitted unconstrained node capacities
+   from `0.0`, add `arrival` on `Pod`, accept full IR v1 quantity strings, and lock schema
+   conformance with golden tests against `docs/references/ir-v1.md`.
+1. **`C-3` — Build `cli/internal/check` and `kuberina check`:** Port Phase 0 deduction,
+   8-dimension capacity, `nodeSelector`, exhaustive GPU device search, affinity counting,
+   admission checks, and ASD-STE100 HTML heatmap generation to Go.
+1. **`C-4` — Verify parity and delete Python `inspector/`:** Prove identical verdicts and
+   violation counts across MSC Irina and all 36 recorded Alibaba blueprints
+   (`exp1-consolidation` and `exp2-overload`), switch `bench/alibaba/*_eval.py` and
+   `Makefile` to `bin/kuberina check`, and delete `inspector/`.
+1. **`C-5` — Add `kuberina solve`:** Invoke `kuberina-engine` and run `cli/internal/check`
+   automatically on the resulting `blueprint.yaml`.
+1. **`D-5` — Update user documentation:** Update `README.md`,
+   `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, and ADRs.
+1. **`P-2` — Update `docs/references/PAPER.md` last:** Update toolchain names and
+   `fig_pipeline.py` only after every step above passes `make test`.
