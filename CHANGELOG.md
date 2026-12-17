@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   software text rule** (`ROADMAP.md`, `BACKLOG.md`, `AGENTS.md`). All user-facing CLI
   output, `--help` strings, logs, and docstrings now follow ASD-STE100, with maritime
   analogies restricted to `README.md` and `docs/references/PAPER.md`.
+- **Accepted and rewrote [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)
+  in ASD-STE100** (`ROADMAP.md`, `TODO.md`). Simulated Annealing enters `ROADMAP.md`
+  (`v0.6.0`) as a selectable Phase 2 search engine alongside the Genetic Algorithm,
+  two-tier node-pool grouping is parked, and safe workload transition planning
+  (`Blueprint A` → `Blueprint B`) enters `ROADMAP.md` for `v0.8.0` after interface
+  stabilization.
 
 ### Changed
 - **Academic preprint v2 and v3 updates of [`docs/references/PAPER.md`](docs/references/PAPER.md)

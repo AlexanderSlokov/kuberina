@@ -6,10 +6,13 @@ technical prerequisites:
 1. Shipped releases (`v0.3.0` and `v0.4.0`).
 1. `v0.5.0`: Unify the user-facing Go CLI (`kuberina`), port verification to Go, isolate
    `kuberina-engine` (Rust), and establish ASD-STE100 names across all interfaces.
-1. `v0.6.0`: Refactor `kuberina-engine` into hexagonal ports and adapters, improve search
-   speed and objective scaling, add memory-packing safety, and run later production traces.
+1. `v0.6.0`: Refactor `kuberina-engine` into hexagonal ports and adapters, add selectable
+   Simulated Annealing alongside the Genetic Algorithm, improve search speed and objective
+   scaling, add memory-packing safety, and run later production traces.
 1. `v0.7.0`: Add remote gRPC solving and non-Kubernetes adapters on top of the hexagonal
    engine ports and the unified Go CLI.
+1. `v0.8.0`: Add safe workload transition planning (`Blueprint A` → `Blueprint B`) once the
+   general CLI and IR interfaces are stable.
 
 ---
 
@@ -98,10 +101,16 @@ protection.
     loaded node in one step so Phase 2 can reduce active node count directly.
   - *Multi-restart (bet-and-run) driver:* Run multiple short independent seeds instead of
     one long plateau run (`docs/references/papers/ga-termination-criteria.md` §4, §7).
-- [ ] **Hexagonal architecture in `engine/`:** Separate the optimization core (Phase 0,
-  FFD/BFD, GA, CSP) from input/output adapters (YAML file readers and writers). This
-  prepares `kuberina-engine` to accept a gRPC adapter in `v0.7.0` without changing domain
-  code.
+- [ ] **Hexagonal architecture and selectable Phase 2 optimizers in `engine/`
+  ([RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)):**
+  - Separate the optimization core (Phase 0, FFD/BFD, Phase 2 search, CSP) from input and
+    output adapters (YAML file readers and writers). This prepares `kuberina-engine` to
+    accept a gRPC adapter in `v0.7.0` without changing domain code.
+  - Put Phase 2 refinement behind a common optimizer interface and add **Simulated
+    Annealing (SA)** as a selectable peer alongside the **Genetic Algorithm (GA)** (for
+    example, choosing `ga`, `sa`, or `none`), building on `S-1` delta fitness evaluation.
+    *(Two-tier node-pool grouping is parked in RFC-0001 unless large traces show a speed
+    bottleneck after `S-1`.)*
 - [ ] **Constraint completeness and gang benchmarks:**
   - *Standard Kubernetes topology keys (`K-2`):* Score `topology.kubernetes.io/zone` and
     `kubernetes.io/hostname` in `engine/` and report spread skew in `kuberina check`.
@@ -141,6 +150,25 @@ beyond Kubernetes.
   while `kuberina-engine` continues to operate purely on Kuberina IR.
 - [ ] **Optional native Helm, Kustomize, and cloud API readers:** Wait until operators ask
   for an alternative to the `helm template | kuberina convert -` pipe.
+
+---
+
+## Phase 4: Safe workload transition planning (`v0.8.0`)
+
+**Why this phase waits until `v0.8.0`:** Transition planning extends the CLI and IR after
+the core `kuberina` / `kuberina-engine` interfaces (`v0.5.0`–`v0.7.0`) are stable. Design
+background: [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)
+(detailed specification deferred until this phase starts).
+
+**Goal:** Move a cluster from an active `Blueprint A` to a new `Blueprint B` with minimal
+unnecessary Pod movement and verified intermediate rollout steps.
+
+- [ ] **Disruption-aware re-planning:** Accept an active `blueprint.yaml` as optional input
+  and penalize unnecessary workload relocations against placement gains.
+- [ ] **Verified step-by-step transition plan:** Emit an ordered sequence of transition
+  steps from `Blueprint A` to `Blueprint B` so every intermediate step obeys declared
+  capacity, GPU device, gang, and availability rules, verified independently by
+  `kuberina check`.
 
 ---
 

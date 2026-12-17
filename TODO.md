@@ -11,9 +11,6 @@ release milestones, see [ROADMAP.md](ROADMAP.md).
 
 Agents prepare material for these items. Agents do not make these decisions:
 
-1. **Discuss and decide on
-   [RFC-0001](docs/explanation/rfc/0001-chia-tang-va-lo-trinh-thay-doi.md)** (two-tier
-   planning and safe workload transition plans).
 1. **Decide on [#28](https://github.com/AlexanderSlokov/kuberina/issues/28)** (OOM
    protection policy). This decision unblocks
    [#29](https://github.com/AlexanderSlokov/kuberina/issues/29) (`--pack-memory-by` and
