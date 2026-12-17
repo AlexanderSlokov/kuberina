@@ -58,7 +58,7 @@ stage changes:
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| D-5 | Update `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, and `docs/explanation/adr/` for `kuberina` (`convert`, `solve`, `check`, `render`), `kuberina-engine`, and `blueprint.yaml`. | `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, `docs/explanation/adr/README.md` | C-5 | Every command example in `README.md` and the tutorial runs cleanly with `bin/kuberina`, and no user workflow mentions `kuberina-forge`, `kuberina_solution.yaml`, or Python `inspector.py`. |
+| D-5 | Update `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md` (including a note that `research/` is the historical pre-v1 prototype), and `docs/explanation/adr/` for `kuberina` (`convert`, `solve`, `check`, `render`), `kuberina-engine`, and `blueprint.yaml`. | `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, `docs/explanation/adr/README.md` | C-5 | Every command example in `README.md` and the tutorial runs cleanly with `bin/kuberina`, and no user workflow mentions `kuberina-forge`, `kuberina_solution.yaml`, or Python `inspector.py`. |
 
 ---
 
