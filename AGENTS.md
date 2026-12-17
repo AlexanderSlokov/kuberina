@@ -60,13 +60,20 @@ evidence. If evidence shows only improvements, it is not evidence.
 
 Put raw console output in `docs/plans/benchmarks/`. The session record refers to it.
 
-## Writing documentation
+## Writing documentation and software text
 
-Write every `.md` file in ASD-STE100 Simplified Technical English.
+- Write every `.md` file in ASD-STE100 Simplified Technical English.
+- Write every string that the software shows or writes in ASD-STE100 Simplified Technical
+  English. This rule applies to CLI stdout and stderr output, `--help` descriptions, log
+  messages, docstrings, comments in generated files, and HTML report labels.
+- Keep maritime analogies (`MSC Irina`, holds, cargo, stowage, ballast) only in
+  `README.md` and `docs/references/PAPER.md`. Do not use maritime metaphors in source
+  code output, CLI help, or other documents.
 
 ## Constraints
 
-- Write every `.md` file by the rule in [Writing documentation](#writing-documentation).
+- Write every `.md` file and software string by the rules in
+  [Writing documentation and software text](#writing-documentation-and-software-text).
 - `docs/references/PAPER.md` must always agree with the proof of work: the current state
   of the repository, the test data, and the results. If a claim in the paper does not
   agree with the repository, the paper is incorrect. Open an issue to correct the paper.

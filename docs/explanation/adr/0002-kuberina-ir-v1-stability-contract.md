@@ -1,6 +1,6 @@
 # ADR-0002 — Kuberina IR v1 stability contract
 
-**Status:** Accepted — 2026-09-06, amended 2026-11-08
+**Status:** Accepted — 2026-09-06, amended 2026-11-08 and 2026-12-17
 **Deciders:** Dinh Tan Dung
 **Affects:** `solver/src/parser.rs`, `kuberina-forge`, `bench/gen_irina_testdata.py`,
 `research/`, issues #9 and #13
@@ -86,6 +86,13 @@ The first changes under this amendment are the rename of `observed` to `usage`
 ([#29](https://github.com/AlexanderSlokov/kuberina/issues/29)) and the rename of
 `kuberina-forge` to `kuberina-manifest`
 ([#30](https://github.com/AlexanderSlokov/kuberina/issues/30)).
+
+### Amendment of 2026-12-17
+
+ROADMAP Phase 3 (Kalena interoperability) is retired. Kalena moved to a different
+project scope and is no longer a runtime cluster resource manager ("Borg-at-home"). The
+optional `observed` (or `usage`) block stays in IR v1 for offline telemetry files from
+tools such as Prometheus, VPA, or `kubectl top`.
 
 ## Consequences
 

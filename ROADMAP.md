@@ -1,156 +1,195 @@
 # Kuberina Roadmap
 
-This document gives the development path for Kuberina. It has one section for each major
-architectural milestone.
+This document gives the development path for Kuberina. The milestones follow their
+technical prerequisites:
 
-## Phase 1: Kuberina Forge and hexagonal architecture (v0.3.0)
+1. Shipped releases (`v0.3.0` and `v0.4.0`).
+1. `v0.5.0`: Unify the user-facing Go CLI (`kuberina`), port verification to Go, isolate
+   `kuberina-engine` (Rust), and establish ASD-STE100 names across all interfaces.
+1. `v0.6.0`: Refactor `kuberina-engine` into hexagonal ports and adapters, add selectable
+   Simulated Annealing alongside the Genetic Algorithm, improve search speed and objective
+   scaling, add memory-packing safety, and run later production traces.
+1. `v0.7.0`: Add remote gRPC solving and non-Kubernetes adapters on top of the hexagonal
+   engine ports and the unified Go CLI.
+1. `v0.8.0`: Add safe workload transition planning (`Blueprint A` → `Blueprint B`) once the
+   general CLI and IR interfaces are stable.
 
-**Goal:** Make Kuberina a complete compiler pipeline, similar to `rustc` that emits LLVM
-IR. Isolate the core domain of the solver.
+---
 
-### 1. `kuberina-forge` (Go CLI)
+## Shipped milestones
 
-The `kuberina-forge` tool is the frontend. [ADR-0001](docs/explanation/adr/0001-go-component-is-a-cli.md)
-sets its scope. The in-cluster operator is part of the Kuberina Integration Platform
-(KIP). KIP is a different repository, and its source is closed.
+### `v0.3.0` — IR v1 compiler pipeline (shipped 2026-11-01)
 
-[x] *Forge-in (frontend):* Read Kubernetes manifests from files, directories, or stdin.
-Write standard Kuberina IR. For Helm and Kustomize, use the pipe:
-`helm template | kuberina-forge in -`.
+- [x] **Go manifest frontend and linker (`kuberina-forge`):** Read Kubernetes manifests
+  from files, directories, or stdin (`helm template | kuberina-forge in -`) and emit
+  Kuberina IR v1. Link a feasible blueprint back onto manifests as a required
+  `nodeAffinity` ([ADR-0001](docs/explanation/adr/0001-go-component-is-a-cli.md)).
+- [x] **Normative Kuberina IR v1 specification:** [`docs/references/ir-v1.md`](docs/references/ir-v1.md)
+  and [ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md), with
+  `deny_unknown_fields`, explicit `groups:` gang blocks ([#9](https://github.com/AlexanderSlokov/kuberina/issues/9)),
+  and the optional `observed:` usage schema ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13)).
+- [x] **Capacity headroom and relative early stopping:** Renamed `--pareto` to
+  `--headroom`, added deterministic feasibility exit codes (`0`, `1`, `2`), and added a
+  relative improvement threshold on GA early stopping (`4.9x` speedup on MSC Irina).
 
-[x] *Forge-out (backend and linker):* Read the blueprint of the solver. Write the
-original manifests again, with a required `nodeAffinity` that keeps each workload on its
-planned nodes.
+### `v0.4.0` — Per-device GPU packing and Alibaba trace validation (shipped 2026-12-02)
 
-[x] Change the name of `--pareto p` to `--headroom h`.
+- [x] **Per-device fractional GPU model:** `gpuDevices` on nodes and `gpuMilli` on
+  workloads check that every fractional GPU request fits on physical cards.
+- [x] **Overload admission and snapshot operators:** `--admission in-order` and
+  `--admission free`, device-aware BFD seeding, GPU-first overload packing, CPU-blocker
+  eviction trades, and capacity-safe GA crossover and mutations.
+- [x] **Alibaba `cluster-trace-gpu-v2023` benchmark ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)):**
+  Reproduced published FGD results on seed 42, freed 114.5 to 270.3 GPU servers at 60% to
+  90% load (`unplaced = 0`), and reached `99.28%` GPU allocation at 130% overload across
+  seeds 43 to 51 (`97.45%` Phase 1 alone vs `95.40%` online FGD;
+  [ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)).
+- [x] **White paper Preprint v2 and v3 (`docs/references/PAPER.md`, `PAPER.pdf`):**
+  Published peer-reviewed citations, algebraic analysis of `f_frag`, and reproducible
+  vector figures on Zenodo.
 
-[x] *Explicit Pod groups in the IR:* A `groups:` block makes `min_members` and
-`colocate` available in a workload file. Thus, a workload file can declare partial gang
-admission and forced co-location.
+---
 
-[ ] *Hexagonal architecture refactor:* Change the structure of the `kuberina-solver`
-(Rust) code to ports and adapters. This will separate the domain core (FFD, GA, CSP)
-from the input and output code (parsers, file writers).
+## Phase 1 (next): Unified Go CLI, Go verifier, and ASD-STE100 names (`v0.5.0`)
 
-[ ] *Stable CLI and IR surface.* Breaking changes to the interfaces that operators use
-must occur at a release boundary. Version 0.3.0 is the last boundary before
-`kuberina-forge` makes these interfaces fixed. [`docs/references/ir-v1.md`](docs/references/ir-v1.md)
-gives the normative surface. [ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md)
-controls it.
+**Why this phase comes first:** Every later feature touches the CLI, the verifier, or the
+directory paths (`cli/` and `engine/`). Completing this phase first prevents writing new
+checks into the Python `inspector/` before its removal and prevents directory-rename
+conflicts during engine or gRPC work.
 
-[ ] *Native Helm and Kustomize rendering:* An optional alternative to the pipe. It waits
-until operators ask for it. The same applies to the ingestion of cloud API state (AWS,
-GCP).
+**Goal:** Make one Go binary (`kuberina`) the single user-facing CLI for Kuberina. Keep
+the Rust binary (`kuberina-engine`) strictly as an optimization engine that reads Kuberina
+IR and writes `blueprint.yaml`. Design specification:
+[RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (accepted;
+supersedes [#30](https://github.com/AlexanderSlokov/kuberina/issues/30)).
 
-  - *Optional `observed` usage block:* An additive record for each Pod of its
-    steady-state consumption: percentiles, peak, and the fraction of the window above the
-    request. It uses the 8-dimensional vector shape that exists. If the block is absent,
-    the behavior does not change. **Schema shipped.** Packing against it is planned for
-    v0.4.0 as `--pack-memory-by` ([#29](https://github.com/AlexanderSlokov/kuberina/issues/29)).
+- [ ] **Isolate benchmark helpers (`B-3`):** Move `alibaba-tune-sequence` from the CLI
+  module into `bench/alibaba/`.
+- [ ] **Rename and clean `kuberina-engine` (`E-1`):** Rename `solver/` to `engine/`, remove
+  the `plan` subcommand, add `--out` (default `blueprint.yaml`), and rewrite all CLI
+  output, `--help` text, docstrings, and YAML banners to ASD-STE100 without maritime
+  metaphors.
+- [ ] **Port verification and HTML reports to Go (`C-1` to `C-4`):** Rename `forge/` to
+  `cli/`, extend `cli/internal/ir` for omitted unconstrained capacities and `arrival`,
+  implement independent verification in `cli/internal/check`, prove parity across MSC
+  Irina and all 36 recorded Alibaba blueprints, and delete Python `inspector/`.
+- [ ] **Expose the four ASD-STE100 commands (`C-1`, `C-5`, `D-5`):** `kuberina convert`,
+  `kuberina solve` (which invokes `kuberina-engine` and runs `check` automatically),
+  `kuberina check` (with optional `--html`), and `kuberina render`.
 
-- **Search quality and termination.** The search behavior of the optimizer, separate
-  from the interfaces around it.
-  - *Improvement threshold on early stop:* The convergence test accepted each
-    improvement as progress, also a very small improvement. Thus, a run that gained
-    approximately 0.0003 in fitness did not stop early. It used its full generation
-    budget for a fraction of a percent. Now the test uses a relative threshold. **Shipped.**
-  - *Multi-restart (bet-and-run) driver:* The analysis for the threshold above found
-    that the GA makes its progress after the first plateau as rare, memoryless events.
-    In this condition, restarts are better than one long run. With the same total
-    budget, several independent seeds of a few hundred generations each search several
-    basins. One long run stays in one basin. See
-    `docs/references/papers/ga-termination-criteria.md` §4 and §7.
-  - *Cost of fitness evaluation:* Change affinity targets and topology spread groups to
-    indices one time, when the solver loads the input. Evaluate only the part that a
-    mutation changes. With affinity, one fitness evaluation takes 12.3 ms on MSC Irina.
-    The affinity term uses 73% of that time. See
-    `docs/references/sessions/2026-11-01-irina-with-affinity.md`.
-  - *Objective weights from term ranges:* Fragmentation gives 99.35% of the fitness of
-    MSC Irina, and affinity gives 0.30%. Thus, the GA removes only 5% of the affinity
-    violations. Derive each weight from the measured range of its term. Record the
-    derivation.
-  - *An operator that can make a node empty:* The node count is the term with the
-    highest weight in the objective. To decrease it, the solver must move all Pods off a
-    node at the same time. A mutation that moves one Pod gets to that state with almost
-    zero probability. In both benchmark configurations, the number of active nodes does
-    not change from the first generation to the last. An operator that empties a node
-    in one coordinated move can let the GA improve the term that has the highest weight.
+---
 
-## Phase 2: Distributed solving and agnostic targets (v0.4.0)
+## Phase 2: Engine architecture, search quality, and memory safety (`v0.6.0`)
 
-**Goal:** Move heavy optimization work away from expensive operational environments.
-Make the solver general for targets that are not Kubernetes.
+**Why this phase comes second:** With `engine/` and `cli/internal/check` in their final
+locations, engine refactors and new constraint checks land once, in one language, against
+a stable CLI surface.
 
-- **gRPC and Protobuf integration:** Change the communication between `kuberina-forge`
-  (agent) and `kuberina-solver` (engine) from static YAML files to streaming gRPC with
-  Protobuf.
-- **Platform agnosticism:** The solver operates only on Kuberina IR. Thus, extend the
-  optimization to different orchestrators, for example Proxmox, HashiCorp Nomad, HPC
-  environments (Slurm), and IoT edge provisioning.
-- **Cloud-to-edge distributed computation:**
-  - Deploy small `kuberina-forge` agents in expensive cloud environments. The agents
-    collect state and telemetry.
-  - Send the IR through gRPC to local or on-premise `kuberina-solver` instances. The
-    heavy genetic algorithm calculations run there at zero cloud cost.
-  - Send the final `blueprint` back to the cloud for execution. This gives more
-    operational security and less compute cost.
+**Goal:** Isolate the pure optimization domain inside `kuberina-engine`, make GA search
+fast and well-scaled on affinity-heavy clusters, and give operators explicit OOM
+protection.
 
-[ ] **External validation on production traces** ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)).
-Run Kuberina on the production cluster data of Alibaba. Compare the result with the
-published results of the Alibaba team.
+- [ ] **Search speed and quality in `engine/`:**
+  - *Indexed incremental fitness evaluation (`S-1`):* Convert affinity targets and spread
+    groups to integer indices at load time and evaluate only what a mutation changes
+    (`compute_fitness` under `1 ms` on MSC Irina, down from `12.3 ms`). Run before `B-2`
+    so the current MSC Irina fitness baseline verifies zero regression to the last digit.
+  - *Objective weights from term ranges:* Derive objective weights from the measured range
+    of each term so fragmentation (currently `99.35%` of MSC Irina fitness) does not hide
+    affinity violations (`0.30%`).
+  - *Coordinated node-emptying operator:* Add a mutation that moves all Pods off a lightly
+    loaded node in one step so Phase 2 can reduce active node count directly.
+  - *Multi-restart (bet-and-run) driver:* Run multiple short independent seeds instead of
+    one long plateau run (`docs/references/papers/ga-termination-criteria.md` §4, §7).
+- [ ] **Hexagonal architecture and selectable Phase 2 optimizers in `engine/`
+  ([RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)):**
+  - Separate the optimization core (Phase 0, FFD/BFD, Phase 2 search, CSP) from input and
+    output adapters (YAML file readers and writers). This prepares `kuberina-engine` to
+    accept a gRPC adapter in `v0.7.0` without changing domain code.
+  - Put Phase 2 refinement behind a common optimizer interface and add **Simulated
+    Annealing (SA)** as a selectable peer alongside the **Genetic Algorithm (GA)** (for
+    example, choosing `ga`, `sa`, or `none`), building on `S-1` delta fitness evaluation.
+    *(Two-tier node-pool grouping is parked in RFC-0001 unless large traces show a speed
+    bottleneck after `S-1`.)*
+- [ ] **Constraint completeness and gang benchmarks:**
+  - *Standard Kubernetes topology keys (`K-2`):* Score `topology.kubernetes.io/zone` and
+    `kubernetes.io/hostname` in `engine/` and report spread skew in `kuberina check`.
+  - *Pod groups in MSC Irina (`B-2`):* Generate large, single-node, and unplaceable GPU
+    gangs in `bench/gen_irina_testdata.py` and verify the all-or-nothing gang rule in
+    `kuberina check` ([#9](https://github.com/AlexanderSlokov/kuberina/issues/9)).
+- [ ] **Memory safety ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28),
+  [#29](https://github.com/AlexanderSlokov/kuberina/issues/29), `K-1`):**
+  - Add `--pack-memory-by request | usage-p99 | usage-peak | limit`, an optional memory
+    limit in IR v1, and rename `observed` to `usage`.
+  - Document that `--headroom` reserves capacity for growth and bursts, not hard OOM
+    prevention.
+  - Report per-node difference between `requests` and `usage` in `kuberina check --html`.
+- [ ] **Additional production traces ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)):**
+  Evaluate Kuberina on Alibaba `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
 
-  - Plan: `docs/plans/benchmarks/alibaba-gpu-v2023/00_plan.md`.
-  - *Alibaba `cluster-trace-gpu-v2023`:* The FGD simulator gives the published seed-42
-    result of FGD. The trace adapter writes the instance as IR. Pre-deployment node
-    consolidation at 60% to 90% GPU demand (`unplaced = 0`, 114.5 to 270.3 GPU servers
-    freed vs FGD) and the 130% overload evaluation on independent seeds 43 to 51 (`97.45%`
-    Phase 1 BFD, `99.28%` Phase 1 + GA vs `95.40%` online FGD, with seed 42 isolated for
-    calibration) are recorded and added to `PAPER.md` §7. **Done.**
-  - *GPU model for each device:* A fractional GPU request must fit on one device.
-    **Shipped.**
-  - *Admission:* When the demand is more than the capacity, the solver can leave Pods
-    unplaced, in arrival sequence or by free selection. **Shipped.**
-  - *Snapshot packing and overload operators:* Free admission plans from a device-aware
-    best-fit decreasing seed without reading `arrival`, places GPU Pods before CPU-only
-    Pods, allows the trade move to evict CPU-only Pods on GPU nodes, aligns unplaced
-    weights with GPU capacity, and keeps crossover within capacity.
-  - *The verdict on the GA:* On seed 42, compare the in-order walk with a re-plan by the
-    GA. **Done.** The GA lost in arrival sequence. The Founder kept the GA
-    ([ADR-0003](docs/explanation/adr/0003-ga-must-beat-the-walk.md)) and reports Phase 1
-    alone next to Phase 1 with the GA on the snapshot experiments.
-  - *White paper v2 preprint (`docs/references/PAPER.md`, `docs/references/PAPER.pdf`):*
-    Replace non-scholarly citations with peer-reviewed references, state the algebraic
-    properties of the v0.4.0 objective function, generate vector figures from recorded
-    benchmark outputs, and compile a two-column LaTeX PDF for Zenodo v2. **Done.**
-  - *Later traces:* `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
+---
 
-[ ] **Memory safety and clearer names** ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28)).
-Let operators select the level of protection from OOM kills that a plan gives. Give the
-names that operators see a meaning that does not need the history of the project. The
-two changes ship together, after the decision on #28.
+## Phase 3: Distributed solving and platform-agnostic targets (`v0.7.0`)
 
-  - *Pack memory by a selected value* ([#29](https://github.com/AlexanderSlokov/kuberina/issues/29)):
-    `--pack-memory-by request | usage-p99 | usage-peak | limit`, an optional memory
-    limit in the IR, and the name `usage` in place of `observed`.
-  - *`--headroom` for growth only:* The flag keeps its rule. Its documentation says that
-    it does not prevent OOM kills.
-  - *Change the name of `kuberina-forge` to `kuberina-manifest`*
-    ([#30](https://github.com/AlexanderSlokov/kuberina/issues/30)).
+**Why this phase comes third:** Streaming gRPC builds directly on `kuberina solve`
+(`v0.5.0`) and the hexagonal ports in `kuberina-engine` (`v0.6.0`). Non-Kubernetes targets
+plug into `kuberina convert` and `kuberina render` without changing Kuberina IR or
+`kuberina-engine`.
 
-## Phase 3: Kalena interoperability (v0.5.0)
+**Goal:** Run heavy optimization away from expensive cloud nodes and support orchestrators
+beyond Kubernetes.
 
-**Goal:** Kuberina plans where work goes. Kalena gets back unused capacity at runtime.
-Each product ships independently. They exchange data through a documented contract.
+- [ ] **gRPC and Protobuf transport:** Add a gRPC adapter between `kuberina` (`cli/`) and
+  `kuberina-engine` (`engine/`) as an alternative to local YAML files (`kuberina solve`
+  against a remote `kuberina-engine` endpoint).
+- [ ] **Cloud-to-edge offloading:** Run lightweight `kuberina` CLI jobs in cloud CI or
+  edge pipelines, send Kuberina IR over gRPC to on-premise `kuberina-engine` servers at
+  zero cloud compute cost, and receive the verified `blueprint.yaml`.
+- [ ] **Platform-agnostic `convert` and `render` targets:** Add frontend/backend adapters
+  in `cli/` for Proxmox, HashiCorp Nomad, HPC schedulers (Slurm), and IoT edge fleets,
+  while `kuberina-engine` continues to operate purely on Kuberina IR.
+- [ ] **Optional native Helm, Kustomize, and cloud API readers:** Wait until operators ask
+  for an alternative to the `helm template | kuberina convert -` pipe.
 
-- **Shared Phase 0 capacity contract:** The two systems calculate the allocatable
-  capacity after DaemonSet overhead with the same rules. The `inspector/` component
-  checks the two systems.
-- **Runtime telemetry as `observed`:** Kuberina reads the usage statistics of Kalena
-  from a file.
-- **Re-planning on drift:** Operators set a threshold on the difference between request
-  and observed usage. When the difference is more than the threshold, a new plan starts
-  (PAPER §8.1).
-- **Divergence in the dashboard:** The inspector shows the divergence of each node next
-  to the utilization heatmap.
+---
 
-**Non-goal:** One product made from the two. Each product continues to work alone.
+## Phase 4: Safe workload transition planning (`v0.8.0`)
+
+**Why this phase waits until `v0.8.0`:** Transition planning extends the CLI and IR after
+the core `kuberina` / `kuberina-engine` interfaces (`v0.5.0`–`v0.7.0`) are stable. Design
+background: [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)
+(detailed specification deferred until this phase starts).
+
+**Goal:** Move a cluster from an active `Blueprint A` to a new `Blueprint B` with minimal
+unnecessary Pod movement and verified intermediate rollout steps.
+
+- [ ] **Disruption-aware re-planning:** Accept an active `blueprint.yaml` as optional input
+  and penalize unnecessary workload relocations against placement gains.
+- [ ] **Verified step-by-step transition plan:** Emit an ordered sequence of transition
+  steps from `Blueprint A` to `Blueprint B` so every intermediate step obeys declared
+  capacity, GPU device, gang, and availability rules, verified independently by
+  `kuberina check`.
+
+---
+
+## Stabilization toward `v1.0.0`
+
+- [ ] **Freeze IR v1 and CLI contract:** At `v1.0.0`, clauses 3 and 4 of
+  [ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md) take full
+  effect (additive-only changes in `v1`; breaking schema changes require `kuberina.io/v2`
+  with a conversion path in `kuberina`).
+
+---
+
+## Retired milestones
+
+### Kalena interoperability (retired 2026-12-17)
+
+Earlier versions of this roadmap included a milestone to connect Kuberina with Kalena. In
+that earlier plan, Kalena operated as a runtime cluster resource manager (a "Borg-at-home"
+system) that reclaimed unused capacity.
+
+Kuberina no longer has a roadmap to integrate with Kalena. The Kalena project changed its
+scope to a different task and no longer manages cluster capacity at runtime. The
+reviewed-artifact rule stays in effect: Kuberina reads files, writes files, and does not
+connect to a live cluster or start a new plan automatically.

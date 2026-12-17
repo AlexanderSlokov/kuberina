@@ -1,185 +1,173 @@
 # Kuberina Backlog
 
-This file contains specific tasks that you can do. [ROADMAP.md](ROADMAP.md) tells *which
-capability Kuberina will get, and in which release*. This file tells *which files you
-must change to get there*. Each item gives the files that it changes and the condition at
-which it is complete. When an item is complete, remove it from this file. Then write it
-in [CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
+This file contains specific tasks that an agent or contributor can execute.
+[ROADMAP.md](ROADMAP.md) states *which capability Kuberina gets, and in which release*.
+This file states *which files change, which prerequisites apply, and when each task is
+complete*. When a task is complete, remove it from this file and write the result in
+[CHANGELOG.md](CHANGELOG.md) under `[Unreleased]`.
 
-The items are in groups by the artifact that they change. The sequence of the groups
-follows their dependencies. As `AGENTS.md` says, a task that adds a capability comes from
-a ROADMAP item. A task that corrects an artifact that exists comes here directly, for
-example an incorrect number, an old path, or a citation to a section that does not exist.
+The sections follow **execution and dependency order**, grouped by the artifact that each
+stage changes:
 
-**The white paper is the last item. This sequence is a rule.**
-`docs/references/PAPER.md` reports on the repository. It does not give directions to the
-repository. Complete each section above the paper before you work on the paper. If you
-write §6 and §7 again while the repository changes, you must write them two times. The
-Borg paper came ten years after Borg for the same reason.
-
----
-
-## Benchmark and test data (`bench/`)
-
-### B-2 — Add Pod groups to the benchmark
-
-**Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
-**ROADMAP:** Phase 1 (v0.3.0)
-
-The file `bench/gen_irina_testdata.py` has no logic that makes gangs. The MSC Irina
-workload has zero Pod groups. Thus, each published result runs with `|G| = 0`. Gang
-Repair then does nothing in each generation, and Forward Checking has no group capacity
-to examine. PAPER §8.5 says this. If the gang code has a regression, no part of the
-repository fails.
-
-The example in §4.5 is a 64-GPU training job: placing 60 of its Pods is worse than
-placing none. The benchmark does not have this scenario.
-
-**Done when:** The generator makes these gangs:
-
-- Large GPU training gangs, with a size near the available GPU units but less.
-- Medium gangs that fit on one node. They test co-location separately from spread.
-- Minimum one gang that is too large to place. It makes the all-or-nothing rejection
-  visible.
-
-Also, `inspector/inspector.py` checks the all-or-nothing rule independently, as it does
-for capacity and selectors.
-
-S-2 blocks this item: the IR has no syntax for these gangs yet.
+1. **`v0.5.0` foundation (`RFC-0002`):** Rename `solver/` → `engine/` and `forge/` →
+   `cli/`, port verification from Python `inspector/` to Go `cli/internal/check`, delete
+   `inspector/`, and ship the four ASD-STE100 commands (`convert`, `solve`, `check`,
+   `render`). **Do these tasks before adding new checks or refactoring engine internals**,
+   so no code is written into deleted Python files or pre-rename paths.
+1. **Independent documentation cleanups (`D-2`, `P-1`):** Have no code dependencies and
+   can run at any time.
+1. **`v0.6.0` engine speed, constraint completeness, and memory safety (`S-1`, `K-2`,
+   `B-2`, `K-1`):** Build on the `engine/` and `cli/internal/check` packages from
+   `v0.5.0`. Note that **`S-1` must complete before `B-2`**, because `S-1` checks for zero
+   fitness regression against the current MSC Irina dataset before `B-2` adds Pod groups
+   to that dataset.
+1. **White paper updates (`docs/references/PAPER.md`):** **Always last. This sequence is a
+   rule.** `PAPER.md` reports on the repository as it exists. Complete every code and
+   documentation task of a milestone before updating `PAPER.md`.
 
 ---
 
-## Intermediate representation and Kalena interoperability
+## Stage 1 — `v0.5.0` unified Go CLI, Go verifier, and ASD-STE100 overhaul ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md))
 
-### K-2 — Use the Kubernetes topology keys in topology spread
+### 1A. Benchmark helper isolation (`bench/`)
 
-**Found:** 2026-10-31, during the first tutorial, at commit `c15a04c`.
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| B-3 | Move `alibaba-tune-sequence` out of `forge/cmd/` into `bench/alibaba/cmd/alibaba-tune-sequence` so the CLI directory holds only the user-facing product CLI. Keep the compiled binary output at `bin/alibaba-tune-sequence` for `bench/alibaba/tuned_sequence.py`. | `forge/cmd/alibaba-tune-sequence/` → `bench/alibaba/cmd/alibaba-tune-sequence/`, `Makefile` | — | `go test ./bench/alibaba/...` passes, `Makefile` builds `bin/alibaba-tune-sequence` from `bench/alibaba/`, and `make bench-test` passes. |
 
-The `kuberina-forge in` tool copies `topologyKey` without change. Thus, a Deployment
-that spreads by zone has `topologyKey: topology.kubernetes.io/zone` in the IR. The
-`compute_topology_spread_penalty` function (`solver/src/fitness.rs`) knows only `zone`
-and `rack`. It gives a score of zero to all other keys.
+### 1B. Rust engine rename and ASD-STE100 output (`solver/` → `engine/`)
 
-On `forge/testdata/manifests`, the solver puts the two `trainer` replicas on `gpu-b` in
-zone `az-2`. It leaves `gpu-a` in zone `az-1` empty, but that node is eligible. It
-reports a topology spread penalty of 0.00. The declared `maxSkew` is 1, and the actual
-skew is 2. `docs/references/ir-v1.md` does not tell which keys are valid.
-`inspector/inspector.py` does not check spread.
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| E-1 | Rename `solver/` to `engine/` and binary/crate `kuberina-solver` to `kuberina-engine`. Remove the `plan` subcommand so `kuberina-engine` accepts flat flags (`--infra`, `--workloads`, `--out` defaulting to `blueprint.yaml`, `--headroom`, `--admission`, `--no-ga`, `--no-repair`). Rewrite all CLI output, `--help` strings, docstrings, and blueprint YAML banners to ASD-STE100 without maritime metaphors. Update `Makefile` and `bench/` paths from `solver/` and `kuberina_solution.yaml` to `engine/` and `blueprint.yaml`. | `solver/` → `engine/`, `engine/Cargo.toml`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/integration.rs`, `Makefile`, `bench/mathematical_proof.py`, `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `bench/alibaba/prefix_search.py`, `bench/README.md` | — | `kuberina-engine` passes `cargo test` and `cargo clippy -- -D warnings`, reproduces MSC Irina FFD seed fitness to the last digit (`1,587,653.1260` full packing and `2,311,466.1293` with `--headroom 20`), emits zero maritime metaphors, and `bench-test` passes. |
 
-**Changes:** `docs/references/ir-v1.md` §3, `forge/internal/forgein/convert.go` or
-`solver/src/fitness.rs`, `inspector/inspector.py`.
-**Done when:** These conditions are true:
+### 1C. Unified Go CLI and Go verifier (`forge/` → `cli/`, retiring `inspector/`)
 
-- The IR specification lists the accepted keys.
-- The solver gives a score to a spread on `topology.kubernetes.io/zone` from a manifest,
-  against the node zones.
-- A regression test covers the `forge/testdata` case.
-- The inspector reports the skew of each spread group.
+*Note:* Rename `forge/` to `cli/` in `C-1` **before** writing `cli/internal/check` in
+`C-3` so Go import paths (`github.com/AlexanderSlokov/kuberina/cli/...`) are written once.
 
-### K-1 — Optional `observed` usage block in the workload IR
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| C-1 | Rename `forge/` to `cli/`, build `bin/kuberina`, rename subcommands `in` → `convert` and `out` → `render` (reading `--blueprint`), and rewrite existing Go `--help` strings, docstrings, and stderr messages to ASD-STE100. | `forge/` → `cli/`, `Makefile` | B-3 | `go test ./cli/...` and `go vet ./cli/...` pass, and `bin/kuberina convert` and `bin/kuberina render` pass existing integration tests. |
+| C-2 | Extend `cli/internal/ir` to distinguish omitted unconstrained node capacities (`+Inf`) from explicit `0.0`, add `Arrival *int` on `Pod`, accept full IR v1 Kubernetes quantity strings on read, and enforce `KnownFields(true)` with golden schema conformance tests against `docs/references/ir-v1.md`. | `cli/internal/ir/` | C-1 | Golden unit tests verify every document kind, unit, omitted-vs-zero capacity rule, `arrival`, and unknown-field error in `docs/references/ir-v1.md`. |
+| C-3 | Implement independent blueprint verification and HTML heatmap generation in `cli/internal/check` and expose `kuberina check --infra ... --workloads ... --blueprint ... [--html ...]`. Cover Phase 0 DaemonSet subtraction, 8-dimension capacity, `nodeSelector`, exhaustive memoized `gpuDevices` search, Kubernetes-semantics affinity counting, and `in-order` / `free` admission checks. | `cli/internal/check/`, `cli/cmd/kuberina/` | C-2 | Unit tests cover every check with zero shared code with `engine/`, and all console and HTML labels follow ASD-STE100. |
+| C-4 | Verify parity of `kuberina check` against Python `inspector/inspector.py` on MSC Irina, the 16 recorded Alibaba consolidation blueprints, and the 20 recorded Alibaba overload blueprints. Switch `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, and `Makefile` (`full-pipeline`) to run `bin/kuberina check`, then delete `inspector/`. | `inspector/` (deleted), `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `Makefile` | C-3, E-1 | Parity check records zero differences in verdicts and violation counts across all 37 blueprints, `inspector/` is deleted, and `make test` passes without Python for CLI verification. |
+| C-5 | Add `kuberina solve` to `cli/cmd/kuberina/`. `kuberina solve` locates and invokes `kuberina-engine` (`--engine`, `KUBERINA_ENGINE`, sibling directory of `kuberina`, or `PATH`) and runs `cli/internal/check` automatically on the output `blueprint.yaml` before exiting `0`. | `cli/cmd/kuberina/`, `cli/internal/solve/`, `Makefile` | C-4, E-1 | `kuberina solve` runs `kuberina-engine` + automatic `check` end-to-end, returns a non-zero exit code if verification detects any hard violation, and has unit tests using a named fake engine runner. |
 
-**Issue:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13) ·
-**ROADMAP:** Phase 1 (v0.3.0) for the schema, Phase 3 (v0.5.0) for the pairing
+### 1D. `v0.5.0` user documentation (`README.md`, tutorials, ADRs)
 
-PAPER §8.1 names "No Runtime Feedback Loop" as a limitation. It asks operators to select
-a trigger for a new plan, for example "event-driven (when utilization deviation exceeds a
-threshold)". The IR cannot hold observed usage. Thus, the feedback and the trigger have
-no input. `docs/DESIGN.md:469` lists the same idea as a future topic.
-
-Add an optional `observed` block next to `requests`. It contains these fields:
-
-- A retention `window`.
-- The `p50`, `p95`, `p99`, and `peak` vectors, in the 8-dimensional `ResourceVector`
-  shape that exists.
-- `exceeded_request_fraction`.
-
-If the block is absent, the behavior is the same as before, to the byte.
-
-Kuberina must not read telemetry directly. It must not plan again automatically. The
-value of the blueprint is that a team examines it. A planner that makes new plans from
-live metrics without notice loses that value. Kuberina reads the block from a file, as
-it reads all other input.
-
-**Done when:** These conditions are true:
-
-- The parser reads and writes the block without change.
-- An absent block changes nothing.
-- `inspector/inspector.py` reports, for each node, the difference between request and
-  observed usage. It shows this next to the utilization heatmap. Thus, operators can see
-  an old blueprint in the tool that they use already.
-
-This item does not include the selection of what to pack against (`--pack-against p95`).
-A change of the packing input changes what the feasibility proof guarantees. That
-decision waits for real data.
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| D-5 | Update `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md` (including a note that `research/` is the historical pre-v1 prototype), and `docs/explanation/adr/` for `kuberina` (`convert`, `solve`, `check`, `render`), `kuberina-engine`, and `blueprint.yaml`. | `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, `docs/explanation/adr/README.md` | C-5 | Every command example in `README.md` and the tutorial runs cleanly with `bin/kuberina`, and no user workflow mentions `kuberina-forge`, `kuberina_solution.yaml`, or Python `inspector.py`. |
 
 ---
 
-## Solver search quality (`solver/src/`)
+## Stage 2 — Independent documentation tasks (no code prerequisites)
 
-**ROADMAP:** Phase 1 (v0.3.0), *Search quality and termination* ·
+### D-2 — Close the question of `requests` vs `limits` in `docs/DESIGN.md`
+
+**Issue:** [#10](https://github.com/AlexanderSlokov/kuberina/issues/10) ·
+**Depends on:** —
+
+`docs/DESIGN.md:357` still contains an open question asking whether Kuberina packs against
+`requests` or `limits`. The implementation packs against `requests`.
+
+Record the decision and its consequences in `docs/DESIGN.md` §5 (in ASD-STE100):
+
+- Packing against `requests` matches the admission arithmetic of `kube-scheduler`, so a
+  feasible blueprint is admissible by the cluster.
+- The feasibility proof covers reserved capacity, not peak runtime consumption. Burstable
+  Pods can exceed their `requests` up to their `limits`.
+- `--headroom` is the current mitigation for bursts as well as cluster growth (until
+  `--pack-memory-by` ships under #28/#29).
+
+**Done when:** `docs/DESIGN.md` §5 states the decision, the reason, the burst consequence,
+and the role of `--headroom`, in ASD-STE100.
+
+---
+
+## Stage 3 — `v0.6.0` engine speed, constraint completeness, and memory safety
+
+*Prerequisites:* Do these tasks **after** Stage 1 (`E-1` and `C-4`) so all edits land in
+`engine/` and `cli/internal/check`. Complete **`S-1` before `B-2`** so `S-1` verifies exact
+fitness parity on the current MSC Irina dataset before `B-2` regenerates MSC Irina.
+
+### 3A. Engine fitness performance (`engine/src/`)
+
+**ROADMAP:** Phase 2 (`v0.6.0`), *Search speed and quality* ·
 **Evidence:** `docs/references/sessions/2026-11-01-irina-with-affinity.md`
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| S-1 | Change affinity targets and spread groups to indices one time at load. Then evaluate only the part that a mutation changes. | `solver/src/model.rs`, `target_resolution.rs`, `fitness.rs` | — | The MSC Irina seed fitness and final fitness are the same as at `096177e`, to the last digit, in the two configurations. One call of `compute_fitness` takes less than 1 ms on the FFD seed. |
+| S-1 | Convert affinity targets and topology spread groups to integer indices once at load time, and evaluate only the delta that a mutation changes. (**Run before `B-2`.**) | `engine/src/model.rs`, `engine/src/target_resolution.rs`, `engine/src/fitness.rs` | E-1 | MSC Irina seed fitness and final fitness match commit `7da3068` to the last digit in both full-packing and `--headroom 20` modes, and one call of `compute_fitness` takes less than `1 ms` on the FFD seed (down from `12.3 ms`). Recorded in `docs/references/sessions/`. |
 
-S-1 gets its own GitHub issue and its own work session, after #24. It does not block
-#24. The Alibaba `openb_pod_list_default` trace has no affinity rule and no topology
-spread rule, and these two terms cause all of the measured fitness cost. On the Alibaba
-instance at `e5f520f`, the stranded-GPU term takes 0.787 ms and the device overflow
-check takes 0.765 ms of the 3.568 ms of one evaluation
-(`docs/references/sessions/2026-11-03-alibaba-scale-check.md`).
+### 3B. Topology spread and gang verification (`cli/` + `engine/` + `bench/`)
+
+#### K-2 — Support standard Kubernetes topology keys in `topologySpread`
+
+**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** C-4, E-1 ·
+**Found:** 2026-10-31 at commit `c15a04c`
+
+`kuberina convert` copies `topologyKey` verbatim (for example,
+`topology.kubernetes.io/zone`), while `compute_topology_spread_penalty` in
+`engine/src/fitness.rs` recognizes only `"zone"` and `"rack"` and scores `0.00` on all
+other keys. On `cli/testdata/manifests`, both `trainer` replicas land in `az-2` while
+eligible `az-1` stays empty (`maxSkew: 1`, actual skew `2`, reported penalty `0.00`).
+
+**Changes:** `docs/references/ir-v1.md` §3, `cli/internal/` or `engine/src/fitness.rs`,
+`cli/internal/check/`.
+**Done when:**
+- `docs/references/ir-v1.md` lists the accepted `topologyKey` values and how they map to
+  node fields or labels.
+- `kuberina-engine` scores `topology.kubernetes.io/zone` and `kubernetes.io/hostname`
+  correctly, with a regression test on `cli/testdata/manifests`.
+- `kuberina check` reports the actual skew of each `topologySpread` group.
+
+#### B-2 — Add Pod groups (gangs) to the MSC Irina benchmark
+
+**Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
+**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** C-4, E-1, **S-1**
+
+IR v1 supports explicit `groups:` (`min_members`, `colocate`), but
+`bench/gen_irina_testdata.py` generates zero Pod groups (`|G| = 0`). Thus, Gang Repair and
+group Forward Checking are not exercised on MSC Irina.
+
+**Changes:** `bench/gen_irina_testdata.py`, `engine/testdata/irina_*.yaml`,
+`research/testdata/irina_*.yaml`, `cli/internal/check/`.
+**Done when:**
+- `bench/gen_irina_testdata.py` generates large multi-node GPU training gangs, medium
+  co-located single-node gangs (`colocate: true`), and at least one unplaceable gang (when
+  tested under admission) or tight all-or-nothing gang constraint.
+- `kuberina check` (`cli/internal/check/`) verifies gang `min_members`, `colocate`, and
+  group `nodeSelector` rules independently of `kuberina-engine`.
+- A new session record documents the updated MSC Irina baseline fitness and runtime.
+
+### 3C. Usage divergence and memory packing (`cli/` + `engine/`)
+
+#### K-1 — Report `requests` vs `usage` divergence in `kuberina check`
+
+**Issue:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
+[#28](https://github.com/AlexanderSlokov/kuberina/issues/28),
+[#29](https://github.com/AlexanderSlokov/kuberina/issues/29) ·
+**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** C-4, and the Founder's decision on #28/#29
+
+The optional `observed` schema shipped in IR v1 (`v0.3.0`). Issue #29 renames `observed`
+to `usage` and adds `--pack-memory-by`. Wait for #28/#29 so the dashboard uses the final
+field name once.
+
+**Changes:** `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/check/`,
+`engine/src/parser.rs`.
+**Done when:** `kuberina check --html` displays per-node divergence between declared
+`requests` and recorded `usage` alongside the utilization heatmap, and an absent `usage`
+block leaves all outputs unchanged.
 
 ---
 
-## Paper corrections (`docs/references/PAPER.md`)
+## Stage 4 — White paper updates (`docs/references/PAPER.md`)
 
-Do these items last, by the rule at the top of this file.
+**Do each paper item only after its upstream repository tasks are complete.**
 
-| ID | Task | Issue | Done when |
+| ID | Task | Issue / Depends on | Done when |
 |---|---|---|---|
-| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) now that `PAPER.md` §6 reports the instance and results of `2026-11-01-irina-with-affinity.md` and `2026-11-08-ga-moves-within-capacity.md` | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
-
----
-
-## Documentation (`README.md`, `docs/DESIGN.md`, component READMEs)
-
-### D-2 — Close the question of requests or limits
-
-**Issue:** [#10](https://github.com/AlexanderSlokov/kuberina/issues/10)
-
-`docs/DESIGN.md:357` still has this open question: "Kuberina dùng requests hay limits
-để tính toán bin packing?" The solver gives the answer. `parser.rs` reads `requests`.
-The parser, the model, and the test data files do not use `limits`.
-
-The decision is correct. Record it with its consequence:
-
-- Packing against requests uses the same arithmetic as the admission of
-  `kube-scheduler`. Thus, a blueprint is feasible in the same conditions that the cluster
-  accepts.
-- The feasibility proof covers reserved capacity. It does not cover peak consumption.
-  Burstable Pods can use more than their requests, up to their limits. Thus, a node at
-  100% of requests can go above its capacity.
-- The claim of the paper, "zero constraint violations", seems stronger than a model
-  based on requests can support.
-
-**Done when:** §5 gives the decision, the reason for it, and that consequence. §5 names
-`--headroom` as the mitigation for bursts. At this time, the documentation shows the flag
-only as a Resource Canal and autoscaling feature. This is its second and more specific
-function.
-
-**Follow-on, not necessary for this item:** If Kuberina reads `limits` one day, do not
-pack against them. Use them to report the burst exposure of each node:
-`Σ(limit − request)` over the Pods on the node. This tells an operator which nodes have
-the most runtime overcommit. The packing model does not change.
-
-### D-4 — Correct the citation to `Appendix C.1`
-
-`inspector/README.md:13` and `CHANGELOG.md:23` refer to "the Kalena interface contract
-(Appendix C.1)" in `PAPER.md`. The paper has ten numbered sections and no appendices.
-
-By the proof-of-work rule, the citation is incorrect, and the paper is correct. Remove
-the reference, or write the appendix. You can write the appendix only after the Kalena
-contract exists. That is Phase 3 work.
-
-**Done when:** The citation refers to a section that exists, or the citation is removed.
+| P-1 | Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) on GitHub now that `PAPER.md` reports the verified `096177e` and `7da3068` MSC Irina results | [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) | Issue #26 is closed on GitHub |
+| P-2 | Update toolchain component names and pipeline figure in `docs/references/PAPER.md`, `docs/references/paper/main.tex`, and `docs/references/paper/fig_pipeline.py` (`kuberina` Go CLI with integrated Go verifier, `kuberina-engine` Rust core, `blueprint.yaml`) | Depends on C-5, E-1, D-5 | `PAPER.md`, `fig1_pipeline.svg`, and `PAPER.pdf` match the shipped `cli/` and `engine/` repository state and pass `make paper-test` |

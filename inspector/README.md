@@ -8,10 +8,8 @@ solver** — that independence is what makes it a verification tool rather than 
 self-report. Any disagreement between the solver and the inspector is a bug in
 one of the two.
 
-This is a shipping component, not research scratch. `PAPER.md` §6.5
-(Verification Methodology) cites it as the external validator behind every
-published result, and the Kalena interface contract (Appendix C.1) relies on it
-to detect divergence in Phase 0 capacity computation between the two systems.
+This is a shipping component, not research scratch. `PAPER.md` (§4.1, §5, and §6) cites
+it as the external validator behind every published result.
 
 ## Usage
 

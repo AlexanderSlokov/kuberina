@@ -1,6 +1,6 @@
 # ADR-0001 — The Go component is a CLI, not an operator
 
-**Status:** Accepted — 2026-09-06
+**Status:** Accepted — 2026-09-06, amended 2026-12-17
 **Deciders:** Dinh Tan Dung
 **Affects:** `kuberina-forge`, ROADMAP Phase 1 and Phase 2, issues #7 and #14
 
@@ -57,6 +57,12 @@ closed-source repository.** Nothing in this repository will depend on KIP, and K
 free to build the controller, the gRPC transport and the drift triggers that this
 decision keeps out of the open-source core. The seam between them is the IR: KIP
 produces Kuberina IR and consumes blueprints, exactly as a human with `kubectl` does.
+
+### Amendment of 2026-12-17
+
+ROADMAP Phase 3 (Kalena interoperability) is retired. Kalena moved to a different
+project scope and is no longer a runtime cluster resource manager ("Borg-at-home"). The
+reviewed-artifact rule and all four clauses of this decision stay in effect.
 
 ## Consequences
 
