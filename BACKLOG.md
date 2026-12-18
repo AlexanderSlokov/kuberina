@@ -27,32 +27,16 @@ stage changes:
 
 ## Stage 1 — `v0.5.0` unified Go CLI, Go verifier, and ASD-STE100 overhaul ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md))
 
-### 1A. Benchmark helper isolation (`bench/`)
+### 1A. Unified Go CLI and Go verifier (`cli/`, retiring `inspector/`)
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| B-3 | Move `alibaba-tune-sequence` out of `forge/cmd/` into `bench/alibaba/cmd/alibaba-tune-sequence` so the CLI directory holds only the user-facing product CLI. Keep the compiled binary output at `bin/alibaba-tune-sequence` for `bench/alibaba/tuned_sequence.py`. | `forge/cmd/alibaba-tune-sequence/` → `bench/alibaba/cmd/alibaba-tune-sequence/`, `Makefile` | — | `go test ./bench/alibaba/...` passes, `Makefile` builds `bin/alibaba-tune-sequence` from `bench/alibaba/`, and `make bench-test` passes. |
-
-### 1B. Rust engine rename and ASD-STE100 output (`solver/` → `engine/`)
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| E-1 | Rename `solver/` to `engine/` and binary/crate `kuberina-solver` to `kuberina-engine`. Remove the `plan` subcommand so `kuberina-engine` accepts flat flags (`--infra`, `--workloads`, `--out` defaulting to `blueprint.yaml`, `--headroom`, `--admission`, `--no-ga`, `--no-repair`). Rewrite all CLI output, `--help` strings, docstrings, and blueprint YAML banners to ASD-STE100 without maritime metaphors. Update `Makefile` and `bench/` paths from `solver/` and `kuberina_solution.yaml` to `engine/` and `blueprint.yaml`. | `solver/` → `engine/`, `engine/Cargo.toml`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/integration.rs`, `Makefile`, `bench/mathematical_proof.py`, `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `bench/alibaba/prefix_search.py`, `bench/README.md` | — | `kuberina-engine` passes `cargo test` and `cargo clippy -- -D warnings`, reproduces MSC Irina FFD seed fitness to the last digit (`1,587,653.1260` full packing and `2,311,466.1293` with `--headroom 20`), emits zero maritime metaphors, and `bench-test` passes. |
-
-### 1C. Unified Go CLI and Go verifier (`forge/` → `cli/`, retiring `inspector/`)
-
-*Note:* Rename `forge/` to `cli/` in `C-1` **before** writing `cli/internal/check` in
-`C-3` so Go import paths (`github.com/AlexanderSlokov/kuberina/cli/...`) are written once.
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| C-1 | Rename `forge/` to `cli/`, build `bin/kuberina`, rename subcommands `in` → `convert` and `out` → `render` (reading `--blueprint`), and rewrite existing Go `--help` strings, docstrings, and stderr messages to ASD-STE100. | `forge/` → `cli/`, `Makefile` | B-3 | `go test ./cli/...` and `go vet ./cli/...` pass, and `bin/kuberina convert` and `bin/kuberina render` pass existing integration tests. |
-| C-2 | Extend `cli/internal/ir` to distinguish omitted unconstrained node capacities (`+Inf`) from explicit `0.0`, add `Arrival *int` on `Pod`, accept full IR v1 Kubernetes quantity strings on read, and enforce `KnownFields(true)` with golden schema conformance tests against `docs/references/ir-v1.md`. | `cli/internal/ir/` | C-1 | Golden unit tests verify every document kind, unit, omitted-vs-zero capacity rule, `arrival`, and unknown-field error in `docs/references/ir-v1.md`. |
+| C-2 | Extend `cli/internal/ir` to distinguish omitted unconstrained node capacities (`+Inf`) from explicit `0.0`, add `Arrival *int` on `Pod`, accept full IR v1 Kubernetes quantity strings on read, and enforce `KnownFields(true)` with golden schema conformance tests against `docs/references/ir-v1.md`. | `cli/internal/ir/` | — | Golden unit tests verify every document kind, unit, omitted-vs-zero capacity rule, `arrival`, and unknown-field error in `docs/references/ir-v1.md`. |
 | C-3 | Implement independent blueprint verification and HTML heatmap generation in `cli/internal/check` and expose `kuberina check --infra ... --workloads ... --blueprint ... [--html ...]`. Cover Phase 0 DaemonSet subtraction, 8-dimension capacity, `nodeSelector`, exhaustive memoized `gpuDevices` search, Kubernetes-semantics affinity counting, and `in-order` / `free` admission checks. | `cli/internal/check/`, `cli/cmd/kuberina/` | C-2 | Unit tests cover every check with zero shared code with `engine/`, and all console and HTML labels follow ASD-STE100. |
-| C-4 | Verify parity of `kuberina check` against Python `inspector/inspector.py` on MSC Irina, the 16 recorded Alibaba consolidation blueprints, and the 20 recorded Alibaba overload blueprints. Switch `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, and `Makefile` (`full-pipeline`) to run `bin/kuberina check`, then delete `inspector/`. | `inspector/` (deleted), `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `Makefile` | C-3, E-1 | Parity check records zero differences in verdicts and violation counts across all 37 blueprints, `inspector/` is deleted, and `make test` passes without Python for CLI verification. |
-| C-5 | Add `kuberina solve` to `cli/cmd/kuberina/`. `kuberina solve` locates and invokes `kuberina-engine` (`--engine`, `KUBERINA_ENGINE`, sibling directory of `kuberina`, or `PATH`) and runs `cli/internal/check` automatically on the output `blueprint.yaml` before exiting `0`. | `cli/cmd/kuberina/`, `cli/internal/solve/`, `Makefile` | C-4, E-1 | `kuberina solve` runs `kuberina-engine` + automatic `check` end-to-end, returns a non-zero exit code if verification detects any hard violation, and has unit tests using a named fake engine runner. |
+| C-4 | Verify parity of `kuberina check` against Python `inspector/inspector.py` on MSC Irina, the 16 recorded Alibaba consolidation blueprints, and the 20 recorded Alibaba overload blueprints. Switch `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, and `Makefile` (`full-pipeline`) to run `bin/kuberina check`, then delete `inspector/`. | `inspector/` (deleted), `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `Makefile` | C-3 | Parity check records zero differences in verdicts and violation counts across all 37 blueprints, `inspector/` is deleted, and `make test` passes without Python for CLI verification. |
+| C-5 | Add `kuberina solve` to `cli/cmd/kuberina/`. `kuberina solve` locates and invokes `kuberina-engine` (`--engine`, `KUBERINA_ENGINE`, sibling directory of `kuberina`, or `PATH`) and runs `cli/internal/check` automatically on the output `blueprint.yaml` before exiting `0`. | `cli/cmd/kuberina/`, `cli/internal/solve/`, `Makefile` | C-4 | `kuberina solve` runs `kuberina-engine` + automatic `check` end-to-end, returns a non-zero exit code if verification detects any hard violation, and has unit tests using a named fake engine runner. |
 
-### 1D. `v0.5.0` user documentation (`README.md`, tutorials, ADRs)
+### 1B. `v0.5.0` user documentation (`README.md`, tutorials, ADRs)
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
@@ -62,8 +46,8 @@ stage changes:
 
 ## Stage 2 — `v0.6.0` engine speed, constraint completeness, and memory safety
 
-*Prerequisites:* Do these tasks **after** Stage 1 (`E-1` and `C-4`) so all edits land in
-`engine/` and `cli/internal/check`. Complete **`S-1` before `B-2`** so `S-1` verifies exact
+*Prerequisites:* Do these tasks **after** Stage 1 (`C-4`) so all verifier edits land in
+`cli/internal/check`. Complete **`S-1` before `B-2`** so `S-1` verifies exact
 fitness parity on the current MSC Irina dataset before `B-2` regenerates MSC Irina.
 
 ### 2A. Engine fitness performance (`engine/src/`)
@@ -73,7 +57,7 @@ fitness parity on the current MSC Irina dataset before `B-2` regenerates MSC Iri
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| S-1 | Convert affinity targets and topology spread groups to integer indices once at load time, and evaluate only the delta that a mutation changes. (**Run before `B-2`.**) | `engine/src/model.rs`, `engine/src/target_resolution.rs`, `engine/src/fitness.rs` | E-1 | MSC Irina seed fitness and final fitness match commit `7da3068` to the last digit in both full-packing and `--headroom 20` modes, and one call of `compute_fitness` takes less than `1 ms` on the FFD seed (down from `12.3 ms`). Recorded in `docs/references/sessions/`. |
+| S-1 | Convert affinity targets and topology spread groups to integer indices once at load time, and evaluate only the delta that a mutation changes. (**Run before `B-2`.**) | `engine/src/model.rs`, `engine/src/target_resolution.rs`, `engine/src/fitness.rs` | — | MSC Irina seed fitness and final fitness match commit `7da3068` to the last digit in both full-packing and `--headroom 20` modes, and one call of `compute_fitness` takes less than `1 ms` on the FFD seed (down from `12.3 ms`). Recorded in `docs/references/sessions/`. |
 
 ### 2B. Topology spread and gang verification (`cli/` + `engine/` + `bench/`)
 

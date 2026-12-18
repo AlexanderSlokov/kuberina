@@ -113,8 +113,8 @@ def pre_deduct_daemonsets(
 def reserve_headroom(nodes: list[dict], headroom_pct: float) -> list[dict]:
     """Withhold `headroom_pct` of every node's capacity, as `--headroom` does.
 
-    Mirrors `reserve_headroom` in solver/src/main.rs, including the guard that
-    leaves unconstrained dimensions alone — the solver skips f64::MAX, this skips
+    Mirrors `reserve_headroom` in engine/src/main.rs, including the guard that
+    leaves unconstrained dimensions alone — the engine skips f64::MAX, this skips
     the float('inf') that pre_deduct_daemonsets assigns to an absent dimension.
 
     Example:
@@ -542,9 +542,9 @@ def parse_args() -> argparse.Namespace:
         default=0.0,
         help="Capacity percentage the solver was told to reserve (e.g. 20)",
     )
-    parser.add_argument("--infra", default=os.path.join(base, "solver/testdata/irina_infra.yaml"))
-    parser.add_argument("--workloads", default=os.path.join(base, "solver/testdata/irina_workloads.yaml"))
-    parser.add_argument("--solution", default=os.path.join(base, "solver/kuberina_solution.yaml"))
+    parser.add_argument("--infra", default=os.path.join(base, "engine/testdata/irina_infra.yaml"))
+    parser.add_argument("--workloads", default=os.path.join(base, "engine/testdata/irina_workloads.yaml"))
+    parser.add_argument("--solution", default=os.path.join(base, "engine/blueprint.yaml"))
     args = parser.parse_args()
 
     if not 0.0 <= args.headroom < 100.0:

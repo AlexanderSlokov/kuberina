@@ -13,13 +13,13 @@ adapter that converts the Alibaba GPU trace into Kuberina IR.
 ## Usage
 
 ```bash
-# Generate the testbed into solver/testdata/
+# Generate the testbed into engine/testdata/
 make bench-generate-testdata
 
 # Generate into research/testdata/ for the Python reference implementation
 make research-generate-testdata
 
-# Run the formal proof against solver/testdata + solver/kuberina_solution.yaml
+# Run the formal proof against engine/testdata + engine/blueprint.yaml
 make bench-proof
 ```
 

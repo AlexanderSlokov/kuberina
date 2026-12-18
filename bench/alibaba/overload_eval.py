@@ -144,9 +144,10 @@ def _run_overload_config(
     run_dir.mkdir(parents=True, exist_ok=True)
     sys.stderr.write(f"[overload_eval] running {run_dir.parent.name}/{run_dir.name}\n")
     sys.stderr.flush()
+    sol_path = run_dir / "blueprint.yaml"
     cmd = [
-        str(solver), "plan", "--infra", str(infra), "--workloads", str(workloads),
-        "--admission", "free", *extra_flags,
+        str(solver), "--infra", str(infra), "--workloads", str(workloads),
+        "--out", str(sol_path), "--admission", "free", *extra_flags,
     ]
     t0 = time.perf_counter()
     res = subprocess.run(cmd, cwd=run_dir, capture_output=True, text=True, check=True)
@@ -165,7 +166,7 @@ def _inspect_and_pack(
     stderr: str,
     wall: float,
 ) -> dict[str, object]:
-    sol_path = run_dir / "kuberina_solution.yaml"
+    sol_path = run_dir / "blueprint.yaml"
     cmd = [
         sys.executable, str(inspector), "--infra", str(infra),
         "--workloads", str(workloads), "--solution", str(sol_path),

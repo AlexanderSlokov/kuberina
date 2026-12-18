@@ -246,13 +246,22 @@ def _solve_and_inspect(
     extra_flags: Sequence[str],
 ) -> tuple[Path, float]:
     run_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [str(solver), "plan", "--infra", str(infra), "--workloads", str(workloads), *extra_flags]
+    solution = run_dir / "blueprint.yaml"
+    cmd = [
+        str(solver),
+        "--infra",
+        str(infra),
+        "--workloads",
+        str(workloads),
+        "--out",
+        str(solution),
+        *extra_flags,
+    ]
     t0 = time.perf_counter()
     res = subprocess.run(cmd, cwd=run_dir, capture_output=True, text=True, check=True)
     wall = round(time.perf_counter() - t0, 3)
     (run_dir / "console.txt").write_text(res.stdout, encoding="utf-8")
     (run_dir / "stderr.txt").write_text(res.stderr, encoding="utf-8")
-    solution = run_dir / "kuberina_solution.yaml"
     _run_inspector_check(inspector, infra, workloads, solution, run_dir)
     return solution, wall
 

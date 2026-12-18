@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stabilization.
 
 ### Changed
+- **Renamed `forge/` to `cli/` (`bin/kuberina`) with ASD-STE100 subcommands `convert` and
+  `render`, and moved `alibaba-tune-sequence` to `bench/alibaba/`**
+  ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md), B-3, C-1).
+  Operators now run `kuberina convert` and `kuberina render` from one user-facing CLI
+  while benchmark helpers live under `bench/`.
+- **Renamed `solver/` to `engine/` (`kuberina-engine`), replaced the `plan` subcommand
+  with flat flags (`--out blueprint.yaml`), and rewrote engine CLI output to ASD-STE100**
+  ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md), E-1). The Rust
+  optimization engine writes `blueprint.yaml` without maritime metaphors and preserves
+  MSC Irina FFD seed fitness to the last digit.
 - **Recorded the `requests`-based packing rule and runtime burst behavior in
   [`docs/DESIGN.md`](docs/DESIGN.md) §5**
   ([#10](https://github.com/AlexanderSlokov/kuberina/issues/10), D-2). Kuberina packs Pods
