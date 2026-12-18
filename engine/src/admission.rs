@@ -41,7 +41,7 @@ impl FromStr for Admission {
     type Err = String;
 
     /// ```
-    /// # use kuberina_solver::admission::Admission;
+    /// # use kuberina_engine::admission::Admission;
     /// assert_eq!("in-order".parse::<Admission>(), Ok(Admission::InOrder));
     /// ```
     fn from_str(value: &str) -> Result<Self, Self::Err> {

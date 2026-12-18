@@ -14,7 +14,7 @@ Usage, from `bench/`:
 
     uv run --with pyyaml python -m alibaba.prefix_search \\
         --infra alibaba/out/seed42/infra.yaml --workloads alibaba/out/seed42/workloads.yaml \\
-        --solver ../solver/target/release/kuberina-solver --out /tmp/x7
+        --solver ../engine/target/release/kuberina-engine --out /tmp/x7
 """
 
 from __future__ import annotations
@@ -194,7 +194,7 @@ class SolverRunner(Protocol):
 
 
 class SubprocessSolverRunner:
-    """Runs the `kuberina-solver` binary as a child process."""
+    """Runs the `kuberina-engine` binary as a child process."""
 
     def __init__(self, binary: Path) -> None:
         self._binary = binary
@@ -250,11 +250,12 @@ class PrefixSolver:
             document, workloads_path, f"Arrival prefix of {length} Pods (X-7)"
         )
         arguments = [
-            "plan",
             "--infra",
             str(self._infra),
             "--workloads",
             str(workloads_path),
+            "--out",
+            str(workdir / "blueprint.yaml"),
             *config.flags,
         ]
         started = time.perf_counter()

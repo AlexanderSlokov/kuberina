@@ -1,7 +1,6 @@
-//! Phase 0: DaemonSet pre-deduction — subtract system overhead from node capacity.
+//! Phase 0: DaemonSet capacity subtraction before Pod placement.
 //!
 //! Ported from `research/src/kuberina/phases/phase0.py`.
-//! Maritime analogy: Fill ballast tanks to establish baseline draft before cargo loading.
 //! Formula from PAPER.md §3.2:
 //!     C_j^r = C_{j,raw}^r − Σ 𝟙[eligible(d, n_j)] · res_d^r
 
@@ -13,8 +12,8 @@ use crate::model::{DaemonSet, Node, ResourceVector};
 /// An empty selector means "run on all nodes" (typical for kube-proxy).
 ///
 /// ```
-/// # use kuberina_solver::model::*;
-/// # use kuberina_solver::phase0::is_eligible;
+/// # use kuberina_engine::model::*;
+/// # use kuberina_engine::phase0::is_eligible;
 /// # use std::collections::HashMap;
 /// let ds = DaemonSet {
 ///     name: "gpu-plugin".into(),
@@ -53,8 +52,8 @@ pub fn is_eligible(ds: &DaemonSet, node: &Node) -> bool {
 /// The optimizer never sees DaemonSet pods — they are fixed variables.
 ///
 /// ```
-/// # use kuberina_solver::model::*;
-/// # use kuberina_solver::phase0::pre_deduct_daemonsets;
+/// # use kuberina_engine::model::*;
+/// # use kuberina_engine::phase0::pre_deduct_daemonsets;
 /// let nodes = vec![Node {
 ///     name: "n1".into(),
 ///     allocatable: ResourceVector::new(4.0, 16.0, 0.0),

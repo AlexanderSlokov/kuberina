@@ -14,7 +14,7 @@ use crate::model::{FitnessWeights, Node, Pod, placements};
 /// unplaced.
 ///
 /// ```
-/// # use kuberina_solver::unplaced_term::UnplacedWeights;
+/// # use kuberina_engine::unplaced_term::UnplacedWeights;
 /// let off = UnplacedWeights::default();
 /// assert_eq!((off.per_pod, off.per_gpu, off.ceiling), (0.0, 0.0, 0.0));
 /// ```

@@ -1,8 +1,8 @@
 # Kuberina — component targets.
 #
-# Four components, four target prefixes:
+# Component target prefixes:
 #   forge-*      Go frontend and linker, manifests <-> IR (forge/)
-#   solver-*     Rust optimization engine (solver/)
+#   engine-*     Rust optimization engine (engine/)
 #   inspector-*  Independent constraint validator + heatmap (inspector/)
 #   bench-*      Testdata generation and formal proofs (bench/)
 #   research-*   Python reference implementation of the 3-phase pipeline (research/)
@@ -12,7 +12,6 @@
 # The only component that speaks Kubernetes. A CLI, never a controller: ADR-0001.
 forge-build:
 	go build -o bin/kuberina-forge ./forge/cmd/kuberina-forge
-	go build -o bin/alibaba-tune-sequence ./forge/cmd/alibaba-tune-sequence
 
 forge-test:
 	go test ./forge/...
@@ -21,73 +20,78 @@ forge-lint:
 	gofmt -l forge && go vet ./forge/...
 
 # End-to-end: manifests -> IR -> blueprint -> pinned manifests.
-forge-demo: forge-build solver-build
+forge-demo: forge-build engine-build
 	./bin/kuberina-forge in \
 		--out-infra /tmp/kuberina-demo-infra.yaml \
 		--out-workloads /tmp/kuberina-demo-workloads.yaml \
 		forge/testdata/manifests
-	cd solver && cargo run --release -- plan \
+	cd engine && cargo run --release -- \
 		--infra /tmp/kuberina-demo-infra.yaml \
-		--workloads /tmp/kuberina-demo-workloads.yaml
+		--workloads /tmp/kuberina-demo-workloads.yaml \
+		--out blueprint.yaml
 	./bin/kuberina-forge out \
-		--blueprint solver/kuberina_solution.yaml \
+		--blueprint engine/blueprint.yaml \
 		--out /tmp/kuberina-demo-planned \
 		forge/testdata/manifests
 
-# --- Solver (Rust) ---------------------------------------------------------
+# --- Engine (Rust) ---------------------------------------------------------
 
-solver-build:
-	cd solver && cargo build
+engine-build:
+	cd engine && cargo build
 
-solver-test:
-	cd solver && cargo test
+engine-test:
+	cd engine && cargo test
 
-solver-clippy:
-	cd solver && cargo clippy
+engine-clippy:
+	cd engine && cargo clippy
 
-solver-lint:
-	cd solver && cargo clippy -- -D warnings && cargo fmt --check
+engine-lint:
+	cd engine && cargo clippy -- -D warnings && cargo fmt --check
 
-solver-fmt:
-	cd solver && cargo fmt
+engine-fmt:
+	cd engine && cargo fmt
 
-solver-homelab:
-	cd solver && cargo run --release -- plan \
+engine-homelab:
+	cd engine && cargo run --release -- \
 	--infra testdata/homelab_infra.yaml \
 	--workloads testdata/homelab_workloads.yaml
 
-solver-irina:
-	cd solver && cargo run --release -- plan \
+engine-irina:
+	cd engine && cargo run --release -- \
 	--infra testdata/irina_infra.yaml \
 	--workloads testdata/irina_workloads.yaml
 
-solver-irina-headroom-20:
-	cd solver && cargo run --release -- plan \
+engine-irina-headroom-20:
+	cd engine && cargo run --release -- \
 	--infra testdata/irina_infra.yaml \
 	--workloads testdata/irina_workloads.yaml \
 	--headroom 20
 
 # --- Inspector (independent validator) -------------------------------------
 
-# Re-reads infra/workloads/solution from scratch and re-checks every constraint.
-# Shares no code with the solver — that independence is the point.
+# Re-reads infra/workloads/blueprint from scratch and re-checks every constraint.
+# Shares no code with the engine — that independence is the point.
 inspector-test:
 	cd inspector && uv run --with pyyaml --with pytest pytest -q --doctest-modules ir_workloads.py affinity_check.py gpu_device_check.py admission_check.py tests
 
 inspector-run:
 	uv run --with pyyaml python inspector/inspector.py \
-		--infra solver/testdata/irina_infra.yaml \
-		--workloads solver/testdata/irina_workloads.yaml \
-		--solution solver/kuberina_solution.yaml \
+		--infra engine/testdata/irina_infra.yaml \
+		--workloads engine/testdata/irina_workloads.yaml \
+		--solution engine/blueprint.yaml \
 		--output kuberina_dashboard.html
 
 # --- Benchmarks ------------------------------------------------------------
 
-# Writes into solver/testdata (cwd-relative output inside the generator).
+# Writes into engine/testdata (cwd-relative output inside the generator).
 bench-generate-testdata:
-	cd solver && uv run --with pyyaml python ../bench/gen_irina_testdata.py
+	cd engine && uv run --with pyyaml python ../bench/gen_irina_testdata.py
+
+bench-build:
+	go build -o bin/alibaba-tune-sequence ./bench/alibaba/cmd/alibaba-tune-sequence
 
 bench-test:
+	go test ./bench/alibaba/...
 	cd bench && uv run --with pyyaml --with pytest pytest -q --doctest-modules gen_irina_testdata.py alibaba tests
 
 bench-proof:
@@ -135,7 +139,7 @@ research-generate-testdata:
 # --- Pipelines -------------------------------------------------------------
 
 # Every test suite in the repository, one command (AGENTS.md, Tests).
-test: forge-test solver-test inspector-test bench-test paper-test
+test: forge-test engine-test inspector-test bench-test paper-test
 
 paper-figures:
 	uv run --with matplotlib python docs/references/paper/build_figures.py
@@ -146,22 +150,23 @@ paper-test:
 full-pipeline: ## Generate testdata -> solve -> inspect -> prove
 	@echo "=> Generating 8D testdata..."
 	cd research && uv run python ../bench/gen_irina_testdata.py
-	@echo "=> Running solver on generated testdata..."
-	cd solver && cargo run --release -- plan \
+	@echo "=> Running engine on generated testdata..."
+	cd engine && cargo run --release -- \
 		--infra ../research/testdata/irina_infra.yaml \
 		--workloads ../research/testdata/irina_workloads.yaml \
+		--out blueprint.yaml \
 		--headroom 20
 	@echo "=> Running inspector heatmap & validation..."
 	uv run --with pyyaml python inspector/inspector.py \
 		--infra research/testdata/irina_infra.yaml \
 		--workloads research/testdata/irina_workloads.yaml \
-		--solution solver/kuberina_solution.yaml
+		--solution engine/blueprint.yaml
 	@echo "=> Running formal mathematical proof..."
 	uv run --with pyyaml python bench/mathematical_proof.py
 	@echo "=> Pipeline complete."
 
 .PHONY: forge-build forge-test forge-lint forge-demo \
-	solver-build solver-test solver-clippy solver-lint solver-fmt \
-	solver-homelab solver-irina solver-irina-headroom-20 \
-	inspector-test inspector-run bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
+	engine-build engine-test engine-clippy engine-lint engine-fmt \
+	engine-homelab engine-irina engine-irina-headroom-20 \
+	inspector-test inspector-run bench-build bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
 	paper-figures paper-test research-homelab research-irina research-generate-testdata full-pipeline test

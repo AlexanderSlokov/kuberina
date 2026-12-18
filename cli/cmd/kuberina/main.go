@@ -1,28 +1,29 @@
-// Command kuberina-forge is the frontend and linker of the Kuberina pipeline.
+// Command kuberina is the user-facing CLI for Kuberina.
 //
-//	kuberina-forge in  --out-infra infra.yaml --out-workloads workloads.yaml ./k8s
-//	helm template ./chart | kuberina-forge in --out-workloads workloads.yaml -
-//	kuberina-forge out --blueprint kuberina_solution.yaml --out ./planned ./k8s
+//	kuberina convert --out-infra infra.yaml --out-workloads workloads.yaml ./k8s
+//	helm template ./chart | kuberina convert --out-workloads workloads.yaml -
+//	kuberina render --blueprint blueprint.yaml --out ./planned ./k8s
 //
-// It is a command, not a controller: it runs, writes files, and exits. See
+// Kuberina runs offline on files and never connects to a live cluster. See
 // docs/explanation/adr/0001-go-component-is-a-cli.md.
 package main
 
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 )
 
-const usage = `kuberina-forge — Kubernetes manifests in, planned manifests out.
+const usage = `kuberina — pre-deployment Pod placement planner for Kubernetes.
 
 Usage:
-  kuberina-forge in  [flags] <source>...   convert manifests to Kuberina IR
-  kuberina-forge out [flags] <source>...   apply a blueprint back to manifests
+  kuberina convert [flags] <source>...   convert Kubernetes manifests to Kuberina IR v1
+  kuberina render  [flags] <source>...   write manifests with required nodeAffinity from a blueprint
 
-A source is a file, a directory, or "-" for stdin.
+A source is a file, a directory, or "-" for standard input.
 
-Run "kuberina-forge in -h" or "kuberina-forge out -h" for the flags of each.
+Run "kuberina convert -h" or "kuberina render -h" to see the flags of each command.
 `
 
 func main() {
@@ -30,30 +31,31 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	if err := run(os.Args[1], os.Args[2:]); err != nil {
-		fmt.Fprintf(os.Stderr, "kuberina-forge: %v\n", err)
+	if err := run(os.Args[1], os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintf(os.Stderr, "kuberina: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(command string, args []string) error {
+func run(command string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch command {
-	case "in":
-		return runIn(args)
-	case "out":
-		return runOut(args)
+	case "convert":
+		return runConvert(args, stdin, stderr)
+	case "render":
+		return runRender(args, stdin, stderr)
 	case "-h", "--help", "help":
-		fmt.Print(usage)
+		fmt.Fprint(stdout, usage)
 		return nil
 	}
-	return fmt.Errorf("unknown command %q; expected \"in\" or \"out\"", command)
+	return fmt.Errorf("unknown command %q; expected \"convert\" or \"render\"", command)
 }
 
-// flagSet builds a subcommand flag set that prints the shared usage on error.
-func flagSet(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ExitOnError)
+// flagSet builds a subcommand flag set that writes usage text to stderr.
+func flagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: kuberina-forge %s [flags] <source>...\n\nFlags:\n", name)
+		fmt.Fprintf(stderr, "Usage: kuberina %s [flags] <source>...\n\nFlags:\n", name)
 		fs.PrintDefaults()
 	}
 	return fs

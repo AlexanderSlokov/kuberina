@@ -27,8 +27,8 @@ use crate::phase1_ffd::{compute_node_loads, max_node_capacity};
 /// node so the solver reports the exact capacity overflow, matching `ffd_warmstart`.
 ///
 /// ```
-/// # use kuberina_solver::device_bfd::consolidating_device_seed;
-/// # use kuberina_solver::model::{GpuShare, Node, Pod, ResourceVector};
+/// # use kuberina_engine::device_bfd::consolidating_device_seed;
+/// # use kuberina_engine::model::{GpuShare, Node, Pod, ResourceVector};
 /// # use std::collections::HashMap;
 /// let node = Node {
 ///     name: "g1".into(), allocatable: ResourceVector::new(16.0, 64.0, 2.0),
@@ -64,8 +64,8 @@ pub fn consolidating_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
 /// without `arrival` plan identically to trace workloads (plan #24, decision 18).
 ///
 /// ```
-/// # use kuberina_solver::device_bfd::overload_device_seed;
-/// # use kuberina_solver::model::{GpuShare, Node, Pod, ResourceVector};
+/// # use kuberina_engine::device_bfd::overload_device_seed;
+/// # use kuberina_engine::model::{GpuShare, Node, Pod, ResourceVector};
 /// # use std::collections::HashMap;
 /// let node = Node {
 ///     name: "g1".into(), allocatable: ResourceVector::new(8.0, 32.0, 1.0),

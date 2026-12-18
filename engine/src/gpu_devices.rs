@@ -40,8 +40,8 @@ pub fn device_demand(pod: &Pod) -> Option<GpuShare> {
 /// Milli-GPU of the demands that the decode could not place on `device_count` devices.
 ///
 /// ```
-/// # use kuberina_solver::gpu_devices::unplaced_device_milli;
-/// # use kuberina_solver::model::GpuShare;
+/// # use kuberina_engine::gpu_devices::unplaced_device_milli;
+/// # use kuberina_engine::model::GpuShare;
 /// let sixty_percent = GpuShare { devices: 1, milli: 600 };
 /// let half = GpuShare { devices: 1, milli: 500 };
 /// let mut demands = vec![sixty_percent; 8];
@@ -63,8 +63,8 @@ pub struct DeviceDecode {
 /// Decode `demands` onto `device_count` devices, largest share first, each best fit.
 ///
 /// ```
-/// # use kuberina_solver::gpu_devices::decode_devices;
-/// # use kuberina_solver::model::GpuShare;
+/// # use kuberina_engine::gpu_devices::decode_devices;
+/// # use kuberina_engine::model::GpuShare;
 /// let layout = decode_devices(2, &[GpuShare { devices: 1, milli: 600 }]);
 /// assert_eq!(layout.free, vec![400, 1000]);
 /// ```

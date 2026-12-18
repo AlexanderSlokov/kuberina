@@ -11,16 +11,16 @@
 
 use std::time::Instant;
 
-use kuberina_solver::admission::{admit_in_order, in_order_violation};
-use kuberina_solver::admission_ir::arrival_order;
-use kuberina_solver::fitness::compute_fitness;
-use kuberina_solver::gpu_devices::device_overflow_per_node;
-use kuberina_solver::gpu_stranding::stranded_gpu;
-use kuberina_solver::model::{Blueprint, FitnessWeights, Node, Pod};
-use kuberina_solver::packing::Packing;
-use kuberina_solver::parser::{load_infra, load_workloads};
-use kuberina_solver::phase0::pre_deduct_daemonsets;
-use kuberina_solver::unplaced_term::derive_unplaced_weights;
+use kuberina_engine::admission::{admit_in_order, in_order_violation};
+use kuberina_engine::admission_ir::arrival_order;
+use kuberina_engine::fitness::compute_fitness;
+use kuberina_engine::gpu_devices::device_overflow_per_node;
+use kuberina_engine::gpu_stranding::stranded_gpu;
+use kuberina_engine::model::{Blueprint, FitnessWeights, Node, Pod};
+use kuberina_engine::packing::Packing;
+use kuberina_engine::parser::{load_infra, load_workloads};
+use kuberina_engine::phase0::pre_deduct_daemonsets;
+use kuberina_engine::unplaced_term::derive_unplaced_weights;
 
 /// Seconds `work` takes, averaged over `calls` calls.
 fn seconds_per_call<T>(calls: usize, mut work: impl FnMut() -> T) -> f64 {

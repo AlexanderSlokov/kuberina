@@ -14,8 +14,8 @@ use crate::model::{GpuShare, Node, Pod, ResourceVector};
 /// the node's GPU capacity becomes the device count.
 ///
 /// ```
-/// # use kuberina_solver::gpu_ir::node_gpu_devices;
-/// # use kuberina_solver::model::ResourceVector;
+/// # use kuberina_engine::gpu_ir::node_gpu_devices;
+/// # use kuberina_engine::model::ResourceVector;
 /// let mut allocatable = ResourceVector::new(64.0, 256.0, f64::MAX);
 /// assert_eq!(node_gpu_devices("gpu-a", Some(8), false, &mut allocatable), Ok(Some(8)));
 /// assert_eq!(allocatable.gpu, 8.0);
@@ -51,8 +51,8 @@ pub fn node_gpu_devices(
 /// least 1. On return, `requests.gpu` holds `devices × m / 1000`.
 ///
 /// ```
-/// # use kuberina_solver::gpu_ir::pod_gpu_share;
-/// # use kuberina_solver::model::{GpuShare, ResourceVector};
+/// # use kuberina_engine::gpu_ir::pod_gpu_share;
+/// # use kuberina_engine::model::{GpuShare, ResourceVector};
 /// let mut requests = ResourceVector::new(4.0, 8.0, 1.0);
 /// let share = pod_gpu_share("ai/inference", Some(500), &mut requests).unwrap();
 /// assert_eq!(share, Some(GpuShare { devices: 1, milli: 500 }));

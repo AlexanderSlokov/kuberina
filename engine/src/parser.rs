@@ -29,7 +29,7 @@ pub const IR_API_VERSION: &str = "kuberina.io/v1";
 pub const KIND_INFRASTRUCTURE: &str = "Infrastructure";
 /// `kind` of a workload document.
 pub const KIND_WORKLOADS: &str = "Workloads";
-/// `kind` of a blueprint document, written by the solver and read by the forge.
+/// `kind` of a blueprint document, written by `kuberina-engine` and read by `kuberina`.
 pub const KIND_BLUEPRINT: &str = "Blueprint";
 
 // ─── Raw deserialization structs (YAML shape) ───────────────────────────
@@ -371,7 +371,7 @@ fn flatten_toleration(tol: &RawToleration) -> String {
 /// Parse cluster topology YAML (IR v0.2.0) into Node and DaemonSet lists.
 ///
 /// ```no_run
-/// # use kuberina_solver::parser::load_infra;
+/// # use kuberina_engine::parser::load_infra;
 /// let (nodes, ds) = load_infra("testdata/homelab_infra.yaml").unwrap();
 /// assert!(!nodes.is_empty());
 /// ```
@@ -433,7 +433,7 @@ fn convert_daemonsets(raw_ds: &[RawDaemonSet]) -> Result<Vec<DaemonSet>, String>
 /// Performs namespace flattening, replica unrolling, and gang auto-grouping.
 ///
 /// ```no_run
-/// # use kuberina_solver::parser::load_workloads;
+/// # use kuberina_engine::parser::load_workloads;
 /// let (pods, groups) = load_workloads("testdata/homelab_workloads.yaml").unwrap();
 /// assert!(!pods.is_empty());
 /// ```
@@ -629,7 +629,7 @@ fn merge_groups(declared: Vec<PodGroup>, pods: &[Pod]) -> Vec<PodGroup> {
 /// Scan all pods for unique `gang` values and auto-generate PodGroup list.
 ///
 /// ```
-/// # use kuberina_solver::model::*;
+/// # use kuberina_engine::model::*;
 /// // Two pods with gang = "training" → one PodGroup with min_members = 2
 /// ```
 fn auto_group_gangs(pods: &[Pod]) -> Vec<PodGroup> {

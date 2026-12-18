@@ -1,9 +1,9 @@
 //! Temporary measurement: time each fitness term on MSC Irina (not committed).
-use kuberina_solver::fitness::*;
-use kuberina_solver::model::{FfdWeights, FitnessWeights};
-use kuberina_solver::parser::{load_infra, load_workloads};
-use kuberina_solver::phase0::pre_deduct_daemonsets;
-use kuberina_solver::phase1_ffd::ffd_warmstart;
+use kuberina_engine::fitness::*;
+use kuberina_engine::model::{FfdWeights, FitnessWeights};
+use kuberina_engine::parser::{load_infra, load_workloads};
+use kuberina_engine::phase0::pre_deduct_daemonsets;
+use kuberina_engine::phase1_ffd::ffd_warmstart;
 use std::time::Instant;
 
 fn time<T>(label: &str, n: usize, mut f: impl FnMut() -> T) {

@@ -11,7 +11,7 @@
 /// Determines which unit conversion table to use for parsing.
 ///
 /// ```
-/// # use kuberina_solver::quantity::QuantityContext;
+/// # use kuberina_engine::quantity::QuantityContext;
 /// let ctx = QuantityContext::Memory;  // "512Mi" → 0.5 GiB
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,7 +31,7 @@ pub enum QuantityContext {
 /// Accepts both bare numbers (`cpu: 0.3`) and suffixed strings (`ram: "512Mi"`).
 ///
 /// ```
-/// # use kuberina_solver::quantity::{parse_quantity, QuantityContext};
+/// # use kuberina_engine::quantity::{parse_quantity, QuantityContext};
 /// // CPU millicores
 /// assert!((parse_quantity("300m", QuantityContext::Cpu).unwrap() - 0.3).abs() < 1e-9);
 /// assert!((parse_quantity("4", QuantityContext::Cpu).unwrap() - 4.0).abs() < 1e-9);

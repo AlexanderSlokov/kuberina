@@ -2,65 +2,67 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
-	"os"
+	"io"
 
-	"github.com/AlexanderSlokov/kuberina/forge/internal/forgein"
-	"github.com/AlexanderSlokov/kuberina/forge/internal/ir"
-	"github.com/AlexanderSlokov/kuberina/forge/internal/k8s"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/convert"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/ir"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/k8s"
 )
 
-func runIn(args []string) error {
-	fs := flagSet("in")
-	outInfra := fs.String("out-infra", "", "write the Infrastructure document here")
-	outWorkloads := fs.String("out-workloads", "", "write the Workloads document here")
+func runConvert(args []string, stdin io.Reader, stderr io.Writer) error {
+	fs := flagSet("convert", stderr)
+	outInfra := fs.String("out-infra", "", "output file path for the Infrastructure YAML document")
+	outWorkloads := fs.String("out-workloads", "", "output file path for the Workloads YAML document")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if *outInfra == "" && *outWorkloads == "" {
-		return errors.New("nothing to do: pass --out-infra, --out-workloads, or both")
+		return errors.New("missing output flag: pass --out-infra, --out-workloads, or both")
 	}
 	sources, err := sourcesFrom(fs.Args())
 	if err != nil {
 		return err
 	}
-
-	result, err := convert(sources)
+	result, err := convertSources(sources, stdin)
 	if err != nil {
 		return err
 	}
-	reportWarnings(result.Warnings)
-	return writeDocuments(result, *outInfra, *outWorkloads)
+	reportWarnings(stderr, result.Warnings)
+	return writeDocuments(stderr, result, *outInfra, *outWorkloads)
 }
 
-func convert(sources []k8s.Source) (*forgein.Result, error) {
-	objects, err := k8s.Load(sources, os.Stdin)
+func convertSources(sources []k8s.Source, stdin io.Reader) (*convert.Result, error) {
+	objects, err := k8s.Load(sources, stdin)
 	if err != nil {
 		return nil, err
 	}
-	return forgein.Convert(objects)
+	return convert.Convert(objects)
 }
 
-// writeDocuments writes the requested halves of the IR and says what landed where.
-func writeDocuments(result *forgein.Result, infraPath, workloadsPath string) error {
+func writeDocuments(stderr io.Writer, result *convert.Result, infraPath, workloadsPath string) error {
 	if infraPath != "" {
 		if err := ir.Write(infraPath, result.Infra); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "wrote %s: %d nodes, %d daemonsets\n",
+		fmt.Fprintf(stderr, "wrote %s: %d nodes, %d DaemonSets\n",
 			infraPath, len(result.Infra.Nodes), len(result.Infra.DaemonSets))
 	}
 	if workloadsPath != "" {
 		if err := ir.Write(workloadsPath, result.Workloads); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "wrote %s: %d declarations across %d namespaces\n",
+		fmt.Fprintf(stderr, "wrote %s: %d declarations across %d namespaces\n",
 			workloadsPath, countPods(result), len(result.Workloads.Namespaces))
 	}
 	return nil
 }
 
-func countPods(result *forgein.Result) int {
+func countPods(result *convert.Result) int {
 	total := 0
 	for _, pods := range result.Workloads.Namespaces {
 		total += len(pods)
@@ -68,23 +70,20 @@ func countPods(result *forgein.Result) int {
 	return total
 }
 
-// reportWarnings prints what was read but could not be fully represented.
-//
-// WHY on stderr and never silently: a constraint the operator wrote and Kuberina
-// dropped without saying so would make the plan wrong in a way nothing detects.
-func reportWarnings(warnings []string) {
+// reportWarnings writes conversion warnings to stderr so unsupported fields are never dropped silently.
+func reportWarnings(stderr io.Writer, warnings []string) {
 	if len(warnings) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "%d input(s) could not be fully represented in IR v1:\n", len(warnings))
+	fmt.Fprintf(stderr, "%d input item(s) could not be represented in Kuberina IR v1:\n", len(warnings))
 	for _, w := range warnings {
-		fmt.Fprintf(os.Stderr, "  - %s\n", w)
+		fmt.Fprintf(stderr, "  - %s\n", w)
 	}
 }
 
 func sourcesFrom(args []string) ([]k8s.Source, error) {
 	if len(args) == 0 {
-		return nil, errors.New("no sources given; pass a file, a directory, or \"-\" for stdin")
+		return nil, errors.New("missing input source: pass a file, a directory, or \"-\" for standard input")
 	}
 	sources := make([]k8s.Source, 0, len(args))
 	for _, a := range args {

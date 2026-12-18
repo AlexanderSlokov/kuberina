@@ -1,7 +1,6 @@
-//! Render a blueprint as the IR v1 Blueprint document (§4), `unplaced:` included (X-4).
+//! Render a blueprint as the IR v1 Blueprint document (§4), including `unplaced:` (X-4).
 //!
-//! Moved out of `main.rs` so that the document shape is tested. Without admission the
-//! output is byte-identical to what the solver wrote before X-4.
+//! Moved out of `main.rs` so unit tests verify the document structure directly.
 
 use crate::admission::Admission;
 use crate::model::{Blueprint, Node, Pod, UNPLACED, placements};
@@ -14,11 +13,11 @@ pub struct BlueprintVerdict {
     pub admission: Option<Admission>,
 }
 
-/// The Blueprint document for `best` against `nodes`.
+/// Render the Blueprint YAML document for `best` against `nodes`.
 ///
 /// ```ignore
 /// let yaml = render_blueprint_yaml(&best, &pods, &nodes, verdict);
-/// std::fs::write("kuberina_solution.yaml", yaml)?;
+/// std::fs::write("blueprint.yaml", yaml)?;
 /// ```
 pub fn render_blueprint_yaml(
     best: &Blueprint,
@@ -30,8 +29,8 @@ pub fn render_blueprint_yaml(
     if !verdict.feasible {
         // WHY: the file is written for inspection, not application. A reader who
         // opens it without having seen the console output must still be told.
-        yaml.push_str("# INFEASIBLE — this assignment exceeds real node capacity.\n");
-        yaml.push_str("# Written for inspection only. Do not apply. See the solver output.\n");
+        yaml.push_str("# INFEASIBLE: this placement exceeds node capacity.\n");
+        yaml.push_str("# Written for inspection only. Do not deploy. Check the engine output.\n");
     }
     yaml.push_str(&header(best, verdict));
     yaml.push_str("solution:\n");
@@ -48,8 +47,7 @@ pub fn render_blueprint_yaml(
     yaml
 }
 
-/// `apiVersion`, `kind` and `metadata` (ADR-0002): `kuberina-forge out` checks them
-/// before it links the plan to manifests.
+/// Build `apiVersion`, `kind`, and `metadata` (ADR-0002) checked by `kuberina render`.
 fn header(best: &Blueprint, verdict: BlueprintVerdict) -> String {
     let placed = placements(&best.assignment).count();
     let mut header = format!(
@@ -138,7 +136,7 @@ mod tests {
         };
         let yaml = render_blueprint_yaml(&blueprint(vec![0], 1.0), &pods, &nodes, verdict);
         assert!(yaml.starts_with(
-            "# INFEASIBLE — this assignment exceeds real node capacity.\n# Written for inspection only. Do not apply. See the solver output.\napiVersion:"
+            "# INFEASIBLE: this placement exceeds node capacity.\n# Written for inspection only. Do not deploy. Check the engine output.\napiVersion:"
         ));
     }
 }

@@ -1,12 +1,12 @@
 [package]
-name = "kuberina-solver"
-version = "0.4.0"
+name = "kuberina-engine"
+version = "0.5.0"
 edition = "2024"
-description = "Maritime stowage-inspired K8s scheduling optimizer — Rust solver engine"
+description = "Kuberina IR v1 Pod placement optimization engine"
 authors = ["Aleksandr Slokov <thanhzeus2016@gmail.com>"]
 
 [[bin]]
-name = "kuberina-solver"
+name = "kuberina-engine"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,10 +1,9 @@
-//! Phase 1: FFD Warm-Start — generate a feasible seed blueprint via greedy packing.
+//! Phase 1: FFD initialization — build a seed blueprint by greedy multi-resource packing.
 //!
 //! Ported from `research/src/kuberina/phases/phase1_ffd.py`.
-//! Maritime analogy: Stack the heaviest containers first, fill gaps with smaller ones.
 //! Formula from PAPER.md §4.2:
 //!     V_i = α·CPU_i + β·RAM_i + γ·GPU_i
-//!     Sort pods descending by V_i, first-fit into nodes.
+//!     Sort Pods descending by V_i, then place by first fit onto nodes.
 //! Complexity: O(k·log(k) + k·m) — from PAPER.md §4.2.
 
 use crate::csp::can_place_pod_on_node;
@@ -65,8 +64,8 @@ fn capacity_share(demand: f64, max_capacity: f64) -> f64 {
 /// conversion. See issue #18.
 ///
 /// ```
-/// # use kuberina_solver::model::*;
-/// # use kuberina_solver::phase1_ffd::synthetic_volume;
+/// # use kuberina_engine::model::*;
+/// # use kuberina_engine::phase1_ffd::synthetic_volume;
 /// let pod = Pod {
 ///     name: "gpu-worker".into(), namespace: "ai".into(),
 ///     requests: ResourceVector::new(8.0, 64.0, 1.0),
@@ -135,8 +134,8 @@ pub fn ffd_order(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Vec<usiz
 /// Accelerates GA convergence 3-5x vs random init (ga_estimation.md §5).
 ///
 /// ```
-/// # use kuberina_solver::model::*;
-/// # use kuberina_solver::phase1_ffd::ffd_warmstart;
+/// # use kuberina_engine::model::*;
+/// # use kuberina_engine::phase1_ffd::ffd_warmstart;
 /// # use std::collections::HashMap;
 /// let pods = vec![Pod {
 ///     name: "big".into(), namespace: "ns".into(),

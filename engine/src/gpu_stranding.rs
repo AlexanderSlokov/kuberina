@@ -13,7 +13,7 @@ use crate::model::{GpuShare, Node, Pod, placements};
 /// Free milli-GPU on devices that are partly used; a free or full device strands nothing.
 ///
 /// ```
-/// # use kuberina_solver::gpu_stranding::stranded_milli;
+/// # use kuberina_engine::gpu_stranding::stranded_milli;
 /// assert_eq!(stranded_milli(&[400, 1000, 0, 250]), 650);
 /// ```
 pub fn stranded_milli(free_per_device: &[u32]) -> u64 {

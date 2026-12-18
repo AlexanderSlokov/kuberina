@@ -21,7 +21,7 @@ use crate::unplaced_term::UnplacedWeights;
 /// (preplan.md §2: memory contiguity for L1/L2/L3 cache).
 ///
 /// ```
-/// # use kuberina_solver::model::ResourceVector;
+/// # use kuberina_engine::model::ResourceVector;
 /// let cap = ResourceVector::new(4.0, 16.0, 1.0);
 /// let demand = ResourceVector::new(2.0, 8.0, 1.0);
 /// assert!(cap.fits(demand));
@@ -57,7 +57,7 @@ impl ResourceVector {
     /// Full 8-dimensional constructor.
     ///
     /// ```
-    /// # use kuberina_solver::model::ResourceVector;
+    /// # use kuberina_engine::model::ResourceVector;
     /// let v = ResourceVector::new_8d(4.0, 16.0, 1.0, 100.0, 500.0, 500.0, 1000.0, 1000.0);
     /// assert_eq!(v.storage, 100.0);
     /// ```
@@ -179,7 +179,7 @@ pub struct Node {
 /// each with `milli` milli-GPU free.
 ///
 /// ```
-/// # use kuberina_solver::model::GpuShare;
+/// # use kuberina_engine::model::GpuShare;
 /// let half_gpu = GpuShare { devices: 1, milli: 500 };
 /// assert_eq!(half_gpu.total_milli(), 500);
 /// ```
@@ -203,7 +203,7 @@ impl GpuShare {
 /// topology domains (zones or racks).
 ///
 /// ```
-/// # use kuberina_solver::model::TopologySpread;
+/// # use kuberina_engine::model::TopologySpread;
 /// let ts = TopologySpread { max_skew: 1, topology_key: "zone".into() };
 /// assert_eq!(ts.max_skew, 1);
 /// ```
@@ -292,11 +292,10 @@ impl Pod {
     }
 }
 
-/// Gang-scheduled pod group — all-or-nothing placement.
+/// All-or-nothing Pod group (`groups:` in Kuberina IR v1).
 ///
 /// Maps to G_q ∈ G from PAPER.md §3.2.
-/// Maritime analogy: Block Booking (DESIGN.md §Pod group).
-/// Each pod is a separate decision variable (coupled variable in CSP).
+/// Each Pod is a separate decision variable (coupled variable in CSP).
 #[derive(Debug, Clone)]
 pub struct PodGroup {
     pub name: String,
@@ -307,11 +306,10 @@ pub struct PodGroup {
     pub colocate: bool,
 }
 
-/// System-level workload pre-deducted from node capacity.
+/// System-level workload subtracted from node capacity before optimization.
 ///
 /// Maps to d ∈ D from PAPER.md §3.2.
-/// Maritime analogy: Ship's own systems — ballast pumps, comms, sensors.
-/// NOT cargo. Pre-deducted in Phase 0 before optimization.
+/// Subtracted in Phase 0 before Phase 1 and Phase 2 run.
 #[derive(Debug, Clone)]
 pub struct DaemonSet {
     pub name: String,
@@ -347,7 +345,7 @@ pub const UNPLACED: usize = usize::MAX;
 /// `(pod_idx, node_idx)` for every placed Pod, skipping `UNPLACED`.
 ///
 /// ```
-/// # use kuberina_solver::model::{placements, UNPLACED};
+/// # use kuberina_engine::model::{placements, UNPLACED};
 /// let placed: Vec<_> = placements(&[3, UNPLACED]).collect();
 /// assert_eq!(placed, vec![(0, 3)]);
 /// ```

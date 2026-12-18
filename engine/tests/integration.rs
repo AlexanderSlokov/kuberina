@@ -3,21 +3,21 @@
 //! Ported from `research/tests/test_integration.py`.
 //! Load testdata → Phase 0 → Phase 1 → Phase 2 → verify constraints.
 
-use kuberina_solver::admission::{
+use kuberina_engine::admission::{
     admit_in_order, admit_in_order_without_repair, ffd_with_admission, in_order_violation,
 };
-use kuberina_solver::admission_ir::arrival_order;
-use kuberina_solver::csp::{compute_capacity_overflow, compute_overflow_by_dimension};
-use kuberina_solver::fitness::{compute_affinity_violations, compute_fitness};
-use kuberina_solver::gpu_ir::check_device_inputs;
-use kuberina_solver::model::{FfdWeights, FitnessWeights, GaConfig};
-use kuberina_solver::model::{Node, Pod, UNPLACED};
-use kuberina_solver::packing::Packing;
-use kuberina_solver::parser::{load_infra, load_workloads};
-use kuberina_solver::phase0::pre_deduct_daemonsets;
-use kuberina_solver::phase1_ffd::ffd_warmstart;
-use kuberina_solver::phase2_ga::run_ga;
-use kuberina_solver::unplaced_term::derive_unplaced_weights;
+use kuberina_engine::admission_ir::arrival_order;
+use kuberina_engine::csp::{compute_capacity_overflow, compute_overflow_by_dimension};
+use kuberina_engine::fitness::{compute_affinity_violations, compute_fitness};
+use kuberina_engine::gpu_ir::check_device_inputs;
+use kuberina_engine::model::{FfdWeights, FitnessWeights, GaConfig};
+use kuberina_engine::model::{Node, Pod, UNPLACED};
+use kuberina_engine::packing::Packing;
+use kuberina_engine::parser::{load_infra, load_workloads};
+use kuberina_engine::phase0::pre_deduct_daemonsets;
+use kuberina_engine::phase1_ffd::ffd_warmstart;
+use kuberina_engine::phase2_ga::run_ga;
+use kuberina_engine::unplaced_term::derive_unplaced_weights;
 
 const INFRA: &str = "testdata/homelab_infra.yaml";
 const WORKLOADS: &str = "testdata/homelab_workloads.yaml";
@@ -256,9 +256,9 @@ fn no_ga_stops_after_the_walk_and_writes_a_blueprint() {
     let dir = std::env::temp_dir().join(format!("kuberina-no-ga-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let fixture = |name: &str| format!("{}/{name}", env!("CARGO_MANIFEST_DIR"));
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_kuberina-solver"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_kuberina-engine"))
         .current_dir(&dir)
-        .args(["plan", "--infra", &fixture(ADMISSION_INFRA), "--workloads"])
+        .args(["--infra", &fixture(ADMISSION_INFRA), "--workloads"])
         .args([
             &fixture(ADMISSION_WORKLOADS),
             "--admission",
@@ -268,7 +268,7 @@ fn no_ga_stops_after_the_walk_and_writes_a_blueprint() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let blueprint = std::fs::read_to_string(dir.join("kuberina_solution.yaml")).unwrap();
+    let blueprint = std::fs::read_to_string(dir.join("blueprint.yaml")).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{stderr}");
@@ -298,15 +298,14 @@ struct CliRun {
     blueprint: Option<String>,
 }
 
-/// Run `kuberina-solver plan` on two fixtures in a fresh directory, then remove it.
+/// Run `kuberina-engine` on two fixtures in a fresh directory, then remove it.
 fn run_plan_cli(tag: &str, infra: &str, workloads: &str, flags: &[&str]) -> CliRun {
     let dir = std::env::temp_dir().join(format!("kuberina-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let fixture = |name: &str| format!("{}/{name}", env!("CARGO_MANIFEST_DIR"));
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_kuberina-solver"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_kuberina-engine"))
         .current_dir(&dir)
         .args([
-            "plan",
             "--infra",
             &fixture(infra),
             "--workloads",
@@ -315,7 +314,7 @@ fn run_plan_cli(tag: &str, infra: &str, workloads: &str, flags: &[&str]) -> CliR
         .args(flags)
         .output()
         .unwrap();
-    let blueprint = std::fs::read_to_string(dir.join("kuberina_solution.yaml")).ok();
+    let blueprint = std::fs::read_to_string(dir.join("blueprint.yaml")).ok();
     std::fs::remove_dir_all(&dir).unwrap();
     CliRun {
         succeeded: output.status.success(),
@@ -333,7 +332,7 @@ fn no_repair_walks_by_best_fit_alone() {
     assert!(run.succeeded, "{}", run.stderr);
     assert!(
         run.stderr
-            .contains("Phase 1 seed: the in-order walk without repair"),
+            .contains("Phase 1 seed: in-order walk without repair"),
         "{}",
         run.stderr
     );
@@ -373,9 +372,7 @@ fn free_admission_ignores_arrival_and_matches_manifest_without_arrival() {
     );
     assert!(with_arrival.succeeded, "{}", with_arrival.stderr);
     assert!(
-        !with_arrival
-            .stderr
-            .contains("Phase 1 seed: the in-order walk"),
+        !with_arrival.stderr.contains("Phase 1 seed: in-order walk"),
         "{}",
         with_arrival.stderr
     );
@@ -399,8 +396,78 @@ fn free_admission_without_arrivals_starts_from_ffd() {
     );
     assert!(run.succeeded, "{}", run.stderr);
     assert!(
-        !run.stderr.contains("Phase 1 seed: the in-order walk"),
+        !run.stderr.contains("Phase 1 seed: in-order walk"),
         "{}",
         run.stderr
+    );
+}
+
+#[test]
+fn out_flag_writes_blueprint_and_output_has_no_maritime_terms() {
+    let dir = std::env::temp_dir().join(format!("kuberina-out-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out_file = dir.join("custom-blueprint.yaml");
+    let fixture = |name: &str| format!("{}/{name}", env!("CARGO_MANIFEST_DIR"));
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_kuberina-engine"))
+        .current_dir(&dir)
+        .args([
+            "--infra",
+            &fixture(INFRA),
+            "--workloads",
+            &fixture(WORKLOADS),
+            "--out",
+            out_file.to_str().unwrap(),
+            "--no-ga",
+        ])
+        .output()
+        .unwrap();
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .to_lowercase();
+    let written = std::fs::read_to_string(&out_file).unwrap();
+    let default_exists = dir.join("blueprint.yaml").exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(output.status.success(), "{combined}");
+    assert!(!default_exists);
+    assert!(written.starts_with("apiVersion: kuberina.io/v1\nkind: Blueprint\n"));
+    for forbidden in ["stow", "ballast", "cargo", "vessel", "ship"] {
+        assert!(!combined.contains(forbidden), "found {forbidden} in output");
+    }
+}
+
+#[test]
+fn irina_ffd_seed_fitness_matches_recorded_baseline() {
+    let run_full = run_plan_cli(
+        "irina-full",
+        "testdata/irina_infra.yaml",
+        "testdata/irina_workloads.yaml",
+        &["--no-ga"],
+    );
+    assert!(run_full.succeeded, "{}", run_full.stderr);
+    assert!(
+        run_full
+            .stderr
+            .contains("Phase 1 (FFD): seed fitness = 1587653.1260"),
+        "{}",
+        run_full.stderr
+    );
+
+    let run_hr = run_plan_cli(
+        "irina-hr20",
+        "testdata/irina_infra.yaml",
+        "testdata/irina_workloads.yaml",
+        &["--headroom", "20", "--no-ga"],
+    );
+    assert!(run_hr.succeeded, "{}", run_hr.stderr);
+    assert!(
+        run_hr
+            .stderr
+            .contains("Phase 1 (FFD): seed fitness = 2311466.1293"),
+        "{}",
+        run_hr.stderr
     );
 }

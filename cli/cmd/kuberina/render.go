@@ -2,60 +2,73 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
-	"os"
+	"io"
 
-	"github.com/AlexanderSlokov/kuberina/forge/internal/forgeout"
-	"github.com/AlexanderSlokov/kuberina/forge/internal/ir"
-	"github.com/AlexanderSlokov/kuberina/forge/internal/k8s"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/ir"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/k8s"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/render"
 )
 
-func runOut(args []string) error {
-	fs := flagSet("out")
-	blueprint := fs.String("blueprint", "", "the solver's blueprint (required)")
-	outDir := fs.String("out", "", "directory to write linked manifests into (required)")
+func runRender(args []string, stdin io.Reader, stderr io.Writer) error {
+	fs := flagSet("render", stderr)
+	blueprint := fs.String("blueprint", "", "path to the approved Blueprint YAML file (required)")
+	outDir := fs.String("out", "", "output directory for rendered Kubernetes manifests (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if *blueprint == "" || *outDir == "" {
-		return errors.New("both --blueprint and --out are required")
+		return errors.New("missing required flag: pass both --blueprint and --out")
 	}
 	sources, err := sourcesFrom(fs.Args())
 	if err != nil {
 		return err
 	}
-	return link(*blueprint, *outDir, sources)
+	return renderManifests(*blueprint, *outDir, sources, stdin, stderr)
 }
 
-// link is the whole of forge-out: read, check, pin, write.
-func link(blueprintPath, outDir string, sources []k8s.Source) error {
+func renderManifests(
+	blueprintPath, outDir string,
+	sources []k8s.Source,
+	stdin io.Reader,
+	stderr io.Writer,
+) error {
 	bp, err := ir.LoadBlueprint(blueprintPath)
 	if err != nil {
 		return err
 	}
-	docs, err := k8s.LoadDocuments(sources, os.Stdin)
+	docs, err := k8s.LoadDocuments(sources, stdin)
 	if err != nil {
 		return err
 	}
-	placements, err := forgeout.Link(bp, k8s.Objects(docs))
+	placements, err := render.Link(bp, k8s.Objects(docs))
 	if err != nil {
 		return err
 	}
-	rendered, err := forgeout.Render(docs, placements)
+	rendered, err := render.Render(docs, placements)
 	if err != nil {
 		return err
 	}
-	if err := forgeout.WriteAll(outDir, rendered); err != nil {
+	if err := render.WriteAll(outDir, rendered); err != nil {
 		return err
 	}
-	report(outDir, rendered, placements)
+	reportRendered(stderr, outDir, rendered, placements)
 	return nil
 }
 
-func report(outDir string, rendered []forgeout.Rendered, placements map[string]forgeout.Placement) {
-	fmt.Fprintf(os.Stderr, "wrote %d manifest file(s) to %s\n", len(rendered), outDir)
-	fmt.Fprint(os.Stderr, forgeout.Summarize(placements))
-	fmt.Fprint(os.Stderr,
-		"\nEach workload is pinned with a required nodeAffinity on kubernetes.io/hostname.\n"+
-			"Review, then apply with kubectl.\n")
+func reportRendered(
+	stderr io.Writer,
+	outDir string,
+	rendered []render.Rendered,
+	placements map[string]render.Placement,
+) {
+	fmt.Fprintf(stderr, "wrote %d manifest file(s) to %s\n", len(rendered), outDir)
+	fmt.Fprint(stderr, render.Summarize(placements))
+	fmt.Fprint(stderr,
+		"\nEach workload now has a required nodeAffinity on kubernetes.io/hostname.\n"+
+			"Examine the output files, then deploy them with kubectl.\n")
 }

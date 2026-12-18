@@ -21,8 +21,8 @@ use crate::packing::Packing;
 /// and falls back to the chosen parent only when the cluster itself cannot fit the Pod.
 ///
 /// ```
-/// # use kuberina_solver::ga_crossover::crossover_within_capacity;
-/// # use kuberina_solver::model::{Blueprint, Node, Pod, ResourceVector};
+/// # use kuberina_engine::ga_crossover::crossover_within_capacity;
+/// # use kuberina_engine::model::{Blueprint, Node, Pod, ResourceVector};
 /// # use rand::SeedableRng;
 /// # use rand::rngs::StdRng;
 /// # use std::collections::HashMap;

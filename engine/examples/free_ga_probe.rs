@@ -14,20 +14,20 @@ use rand::rngs::StdRng;
 use rand::seq::IndexedRandom;
 use rand::{Rng, SeedableRng};
 
-use kuberina_solver::admission::{admit_in_order, ffd_with_admission};
-use kuberina_solver::admission_ir::arrival_order;
-use kuberina_solver::admission_swap::trade_at_random;
-use kuberina_solver::fitness::compute_fitness;
-use kuberina_solver::ga_mutation::{move_to_fitting_node, place_on_fitting_node, swap_if_both_fit};
-use kuberina_solver::model::{
+use kuberina_engine::admission::{admit_in_order, ffd_with_admission};
+use kuberina_engine::admission_ir::arrival_order;
+use kuberina_engine::admission_swap::trade_at_random;
+use kuberina_engine::fitness::compute_fitness;
+use kuberina_engine::ga_mutation::{move_to_fitting_node, place_on_fitting_node, swap_if_both_fit};
+use kuberina_engine::model::{
     Blueprint, FfdWeights, FitnessWeights, GaConfig, Node, Pod, UNPLACED,
 };
-use kuberina_solver::packing::Packing;
-use kuberina_solver::parser::{load_infra, load_workloads};
-use kuberina_solver::phase0::pre_deduct_daemonsets;
-use kuberina_solver::phase1_ffd::compute_node_loads;
-use kuberina_solver::phase2_ga::run_ga;
-use kuberina_solver::unplaced_term::derive_unplaced_weights;
+use kuberina_engine::packing::Packing;
+use kuberina_engine::parser::{load_infra, load_workloads};
+use kuberina_engine::phase0::pre_deduct_daemonsets;
+use kuberina_engine::phase1_ffd::compute_node_loads;
+use kuberina_engine::phase2_ga::run_ga;
+use kuberina_engine::unplaced_term::derive_unplaced_weights;
 
 const TRIALS: usize = 300;
 

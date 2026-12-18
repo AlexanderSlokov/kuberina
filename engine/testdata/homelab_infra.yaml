@@ -59,7 +59,7 @@ nodes:
         in: "1G"
         out: "1G"
 
-# Ship's own systems — pre-deducted from capacity (Phase 0)
+# System workloads subtracted from node capacity in Phase 0
 daemonsets:
   - name: kube-proxy
     resources:

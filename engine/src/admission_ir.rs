@@ -14,7 +14,7 @@ pub type ArrivalRegistry = HashMap<u64, String>;
 /// Record that `declaration` arrives at position `arrival`; refuse a taken position.
 ///
 /// ```
-/// # use kuberina_solver::admission_ir::{register_arrival, ArrivalRegistry};
+/// # use kuberina_engine::admission_ir::{register_arrival, ArrivalRegistry};
 /// let mut seen = ArrivalRegistry::new();
 /// assert!(register_arrival(&mut seen, "ai/trainer", Some(3)).is_ok());
 /// assert!(register_arrival(&mut seen, "ai/inference", Some(3)).is_err());

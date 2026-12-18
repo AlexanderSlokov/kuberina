@@ -63,7 +63,7 @@ pub fn compute_fitness(
 /// PAPER.md: f_nodes = Σ y_j (number of active nodes).
 ///
 /// ```
-/// # use kuberina_solver::fitness::count_active_nodes;
+/// # use kuberina_engine::fitness::count_active_nodes;
 /// assert_eq!(count_active_nodes(&[0, 0, 2], 3), 2);
 /// ```
 pub fn count_active_nodes(assignment: &[usize], _num_nodes: usize) -> usize {
@@ -189,7 +189,7 @@ fn lookup_identity(index_of: &HashMap<(&str, &str), usize>, target: &str) -> Opt
 
 /// f_var: variance of CPU utilization across active nodes.
 ///
-/// PAPER.md: Var({U_j^r : y_j = 1}) — vessel trim & stability.
+/// PAPER.md: Var({U_j^r : y_j = 1}) — CPU utilization balance across active nodes.
 pub fn compute_utilization_variance(node_load: &[ResourceVector], nodes: &[Node]) -> f64 {
     let utilizations: Vec<f64> = node_load
         .iter()
@@ -216,7 +216,7 @@ pub fn compute_utilization_variance(node_load: &[ResourceVector], nodes: &[Node]
 /// each topology domain. Penalty = Σ max(0, actual_skew - maxSkew).
 ///
 /// ```
-/// # use kuberina_solver::fitness::compute_topology_spread_penalty;
+/// # use kuberina_engine::fitness::compute_topology_spread_penalty;
 /// // Tested via compute_fitness integration
 /// ```
 pub fn compute_topology_spread_penalty(assignment: &[usize], pods: &[Pod], nodes: &[Node]) -> f64 {
