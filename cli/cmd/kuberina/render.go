@@ -60,15 +60,16 @@ func renderManifests(
 	return nil
 }
 
+const divider = "─────────────────────────────────────────────────────────────────────────────"
+
 func reportRendered(
 	stderr io.Writer,
 	outDir string,
 	rendered []render.Rendered,
 	placements map[string]render.Placement,
 ) {
-	fmt.Fprintf(stderr, "wrote %d manifest file(s) to %s\n", len(rendered), outDir)
+	fmt.Fprintln(stderr, "Kuberina added required nodeAffinity to the planned workloads:")
 	fmt.Fprint(stderr, render.Summarize(placements))
-	fmt.Fprint(stderr,
-		"\nEach workload now has a required nodeAffinity on kubernetes.io/hostname.\n"+
-			"Examine the output files, then deploy them with kubectl.\n")
+	fmt.Fprintf(stderr, "\n%s\n\nWrote %d manifest file(s) to: %s\n\n", divider, len(rendered), outDir)
+	fmt.Fprintf(stderr, "No cluster was modified. To deploy, examine the files and run:\n    kubectl apply -f %q\n", outDir)
 }

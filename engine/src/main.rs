@@ -11,9 +11,7 @@ use std::time::Instant;
 
 use clap::Parser;
 
-use console_report::{
-    Verdict, classify, print_phase0_summary, report_verdict, write_and_report_blueprint,
-};
+use console_report::{ReportContext, Verdict, classify, write_and_report_blueprint};
 use kuberina_engine::admission::{
     Admission, admit_in_order, admit_in_order_without_repair, enforce_in_order_rule,
     ffd_with_admission,
@@ -197,7 +195,6 @@ fn run_engine(
     report_duration("load", start);
 
     let net_nodes = pre_deduct_daemonsets(&raw_nodes, &daemon_sets);
-    print_phase0_summary(&raw_nodes, &net_nodes);
     let planning_nodes = build_planning_nodes(&net_nodes, headroom);
     let fitness_weights = build_fitness_weights(admission, &pods, &planning_nodes);
 
@@ -228,6 +225,7 @@ fn run_engine(
         &pods,
         &net_nodes,
         &planning_nodes,
+        daemon_sets.len(),
         headroom,
         admission,
         out_path,
@@ -275,6 +273,7 @@ fn finish_and_exit(
     pods: &[Pod],
     net_nodes: &[Node],
     planning_nodes: &[Node],
+    daemonset_count: usize,
     headroom: Option<f64>,
     admission: Option<Admission>,
     out_path: &str,
@@ -286,8 +285,17 @@ fn finish_and_exit(
         feasible: !matches!(verdict, Verdict::Infeasible { .. }),
         admission,
     };
-    write_and_report_blueprint(best, pods, net_nodes, elapsed, written, out_path);
-    report_verdict(&verdict, out_path);
+    let ctx = ReportContext {
+        best,
+        pods,
+        nodes: net_nodes,
+        daemonset_count,
+        headroom,
+        written,
+        verdict: &verdict,
+        out_path,
+    };
+    write_and_report_blueprint(&ctx, elapsed);
     if verdict.exit_code() != 0 {
         std::process::exit(verdict.exit_code());
     }

@@ -164,8 +164,8 @@ func Summarize(placements map[string]Placement) string {
 	var b strings.Builder
 	for _, id := range identities {
 		p := placements[id]
-		fmt.Fprintf(&b, "  %s → %d replica(s) on %s\n",
-			id, p.Replicas, strings.Join(p.Nodes, ", "))
+		fmt.Fprintf(&b, "  ~ %s  -> %s (%d replica(s))\n",
+			id, strings.Join(p.Nodes, ", "), p.Replicas)
 	}
 	return b.String()
 }

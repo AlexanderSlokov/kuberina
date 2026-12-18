@@ -35,8 +35,8 @@ from alibaba.yaml_io import read_yaml_document, write_yaml_document
 Declaration = Mapping[str, object]
 OrderedDeclarations = Sequence[tuple[str, Declaration]]  # (namespace, declaration)
 
-FEASIBLE_MARKER = "FEASIBLE — every hard constraint holds."
-INFEASIBLE_MARKER = "INFEASIBLE — DO NOT APPLY"
+FEASIBLE_MARKER = "Blueprint:"
+INFEASIBLE_MARKER = "Error: Cannot place"
 
 
 @dataclass(frozen=True)

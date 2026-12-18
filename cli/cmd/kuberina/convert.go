@@ -45,18 +45,19 @@ func convertSources(sources []k8s.Source, stdin io.Reader) (*convert.Result, err
 }
 
 func writeDocuments(stderr io.Writer, result *convert.Result, infraPath, workloadsPath string) error {
+	fmt.Fprintln(stderr, "Kuberina converted manifests to IR v1:")
 	if infraPath != "" {
 		if err := ir.Write(infraPath, result.Infra); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "wrote %s: %d nodes, %d DaemonSets\n",
+		fmt.Fprintf(stderr, "  + %s  (%d nodes, %d DaemonSets)\n",
 			infraPath, len(result.Infra.Nodes), len(result.Infra.DaemonSets))
 	}
 	if workloadsPath != "" {
 		if err := ir.Write(workloadsPath, result.Workloads); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "wrote %s: %d declarations across %d namespaces\n",
+		fmt.Fprintf(stderr, "  + %s  (%d workloads across %d namespaces)\n",
 			workloadsPath, countPods(result), len(result.Workloads.Namespaces))
 	}
 	return nil
