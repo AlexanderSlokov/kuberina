@@ -6,6 +6,7 @@
 //! Pipeline: Phase 0 (DaemonSet subtraction) -> Phase 1 (FFD/BFD) -> Phase 2 (GA+CSP).
 
 mod console_report;
+mod terminal_style;
 
 use std::time::Instant;
 
@@ -29,6 +30,7 @@ use kuberina_engine::phase0::pre_deduct_daemonsets;
 use kuberina_engine::phase1_ffd::ffd_warmstart;
 use kuberina_engine::phase2_ga::{GaOutcome, run_ga};
 use kuberina_engine::unplaced_term::derive_unplaced_weights;
+use terminal_style::Palette;
 
 #[derive(Parser)]
 #[command(
@@ -57,13 +59,17 @@ struct Cli {
     /// Run the in-order admission walk by best fit only, moving no placed Pod.
     #[arg(long)]
     no_repair: bool,
+    /// Disable ANSI color escape codes in terminal output.
+    #[arg(long)]
+    no_color: bool,
 }
 
-/// Switches that alter Phase 1 initialization and Phase 2 execution.
+/// Switches that alter Phase 1 initialization, Phase 2 execution, and console styling.
 #[derive(Debug, Clone, Copy)]
 struct PhaseSwitches {
     no_ga: bool,
     no_repair: bool,
+    no_color: bool,
 }
 
 fn main() {
@@ -77,6 +83,7 @@ fn main() {
         PhaseSwitches {
             no_ga: cli.no_ga,
             no_repair: cli.no_repair,
+            no_color: cli.no_color,
         },
     );
 }
@@ -229,6 +236,7 @@ fn run_engine(
         headroom,
         admission,
         out_path,
+        Palette::for_stdout(switches.no_color),
         start,
     );
 }
@@ -277,6 +285,7 @@ fn finish_and_exit(
     headroom: Option<f64>,
     admission: Option<Admission>,
     out_path: &str,
+    style: Palette,
     start: Instant,
 ) {
     let elapsed = start.elapsed().as_secs_f64();
@@ -294,6 +303,7 @@ fn finish_and_exit(
         written,
         verdict: &verdict,
         out_path,
+        style,
     };
     write_and_report_blueprint(&ctx, elapsed);
     if verdict.exit_code() != 0 {

@@ -418,6 +418,7 @@ fn out_flag_writes_blueprint_and_output_has_no_maritime_terms() {
             "--out",
             out_file.to_str().unwrap(),
             "--no-ga",
+            "--no-color",
         ])
         .output()
         .unwrap();

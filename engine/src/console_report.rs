@@ -1,5 +1,6 @@
 //! Terraform-style console reporting, verdicts, and blueprint writing for `kuberina-engine`.
 
+use crate::terminal_style::Palette;
 use kuberina_engine::admission::gpu_allocation;
 use kuberina_engine::blueprint_yaml::{BlueprintVerdict, render_blueprint_yaml};
 use kuberina_engine::csp::{compute_overflow_by_dimension, compute_selector_violations};
@@ -18,6 +19,7 @@ pub struct ReportContext<'a> {
     pub written: BlueprintVerdict,
     pub verdict: &'a Verdict,
     pub out_path: &'a str,
+    pub style: Palette,
 }
 
 /// Feasibility outcome of a generated placement (#17).
@@ -105,12 +107,12 @@ pub fn write_and_report_blueprint(ctx: &ReportContext<'_>, elapsed: f64) {
         eprintln!("Error writing blueprint to {}: {err}", ctx.out_path);
         std::process::exit(1);
     }
-    print_lead_in(ctx.daemonset_count, ctx.written.feasible);
-    print_node_placements(ctx.best, ctx.pods, ctx.nodes);
+    print_lead_in(ctx.daemonset_count, ctx.written.feasible, &ctx.style);
+    print_node_placements(ctx.best, ctx.pods, ctx.nodes, &ctx.style);
     print_summary_and_footer(ctx);
 }
 
-fn print_lead_in(daemonset_count: usize, feasible: bool) {
+fn print_lead_in(daemonset_count: usize, feasible: bool, style: &Palette) {
     let action = if feasible {
         "calculated the following placement"
     } else {
@@ -118,12 +120,18 @@ fn print_lead_in(daemonset_count: usize, feasible: bool) {
     };
     match daemonset_count {
         0 => println!("\nKuberina {action}:"),
-        1 => println!("\nKuberina {action} (1 DaemonSet subtracted from node capacity):"),
-        n => println!("\nKuberina {action} ({n} DaemonSets subtracted from node capacity):"),
+        1 => println!(
+            "\nKuberina {action} {}:",
+            style.dim("(1 DaemonSet subtracted from node capacity)")
+        ),
+        n => println!(
+            "\nKuberina {action} {}:",
+            style.dim(&format!("({n} DaemonSets subtracted from node capacity)"))
+        ),
     }
 }
 
-fn print_node_placements(best: &Blueprint, pods: &[Pod], nodes: &[Node]) {
+fn print_node_placements(best: &Blueprint, pods: &[Pod], nodes: &[Node], style: &Palette) {
     let mut node_pods: Vec<Vec<String>> = vec![vec![]; nodes.len()];
     for (pod_idx, node_idx) in placements(&best.assignment) {
         node_pods[node_idx].push(pods[pod_idx].identity());
@@ -132,26 +140,32 @@ fn print_node_placements(best: &Blueprint, pods: &[Pod], nodes: &[Node]) {
         list.sort();
     }
     if nodes.len() <= 10 && pods.len() <= 50 {
-        print_small_cluster(nodes, best, &node_pods);
+        print_small_cluster(nodes, best, &node_pods, style);
         return;
     }
-    print_large_cluster(nodes, best, &node_pods);
+    print_large_cluster(nodes, best, &node_pods, style);
 }
 
-fn print_small_cluster(nodes: &[Node], blueprint: &Blueprint, node_pods: &[Vec<String>]) {
+fn print_small_cluster(
+    nodes: &[Node],
+    blueprint: &Blueprint,
+    node_pods: &[Vec<String>],
+    style: &Palette,
+) {
     println!();
+    let plus = style.green("+");
     for (idx, node) in nodes.iter().enumerate() {
         if node_pods[idx].is_empty() {
-            println!("  - {}  (empty)", node.name);
+            println!("  {}", style.dim(&format!("- {}  (empty)", node.name)));
             continue;
         }
-        println!(
-            "  + {}  ({})",
-            node.name,
+        let usage = style.dim(&format!(
+            "({})",
             format_node_usage(node, &blueprint.node_load[idx])
-        );
+        ));
+        println!("  {plus} {}  {usage}", style.bold(&node.name));
         for pod_id in &node_pods[idx] {
-            println!("      + {pod_id}");
+            println!("      {plus} {pod_id}");
         }
         println!();
     }
@@ -198,7 +212,12 @@ struct NodeStat<'a> {
     cap_cpu: f64,
 }
 
-fn print_large_cluster(nodes: &[Node], blueprint: &Blueprint, node_pods: &[Vec<String>]) {
+fn print_large_cluster(
+    nodes: &[Node],
+    blueprint: &Blueprint,
+    node_pods: &[Vec<String>],
+    style: &Palette,
+) {
     let stats: Vec<NodeStat<'_>> = nodes
         .iter()
         .enumerate()
@@ -217,43 +236,48 @@ fn print_large_cluster(nodes: &[Node], blueprint: &Blueprint, node_pods: &[Vec<S
     } else {
         active.iter().map(|s| s.cpu_pct).sum::<f64>() / active.len() as f64
     };
-    print_top_and_lightest(&active, avg_cpu);
+    print_top_and_lightest(&active, avg_cpu, style);
 }
 
-fn print_top_and_lightest(active: &[&NodeStat<'_>], avg_cpu: f64) {
+fn print_top_and_lightest(active: &[&NodeStat<'_>], avg_cpu: f64, style: &Palette) {
     if active.is_empty() {
         return;
     }
+    let plus = style.green("+");
     let mut busiest = active.to_vec();
     busiest.sort_by(|a, b| b.cpu_pct.total_cmp(&a.cpu_pct));
-    println!("\n  Top 5 busiest active nodes (mean active CPU {avg_cpu:.1}%):");
+    println!(
+        "\n  {} {}",
+        style.bold("Top 5 busiest active nodes"),
+        style.dim(&format!("(mean active CPU {avg_cpu:.1}%):"))
+    );
     for s in busiest.iter().take(5) {
-        println!(
-            "    + {:<16} CPU {:>5.1}/{:<5.1} [{:>3.0}%], RAM {:>3.0}%, {} {}",
-            s.name,
-            s.load_cpu,
-            s.cap_cpu,
-            s.cpu_pct,
-            s.ram_pct,
-            s.pod_count,
-            noun(s.pod_count, "Pod", "Pods")
-        );
+        print_stat_row(&plus, s, style);
     }
     let mut lightest = active.to_vec();
     lightest.sort_by(|a, b| a.cpu_pct.total_cmp(&b.cpu_pct));
-    println!("\n  Lightest 5 active nodes:");
+    println!("\n  {}", style.bold("Lightest 5 active nodes:"));
     for s in lightest.iter().take(5) {
-        println!(
-            "    + {:<16} CPU {:>5.1}/{:<5.1} [{:>3.0}%], RAM {:>3.0}%, {} {}",
-            s.name,
-            s.load_cpu,
-            s.cap_cpu,
-            s.cpu_pct,
-            s.ram_pct,
-            s.pod_count,
-            noun(s.pod_count, "Pod", "Pods")
-        );
+        print_stat_row(&plus, s, style);
     }
+}
+
+fn print_stat_row(plus: &str, s: &NodeStat<'_>, style: &Palette) {
+    let padded_name = format!("{:<16}", s.name);
+    let metrics = format!(
+        "CPU {:>5.1}/{:<5.1} [{:>3.0}%], RAM {:>3.0}%, {} {}",
+        s.load_cpu,
+        s.cap_cpu,
+        s.cpu_pct,
+        s.ram_pct,
+        s.pod_count,
+        noun(s.pod_count, "Pod", "Pods")
+    );
+    println!(
+        "    {plus} {} {}",
+        style.bold(&padded_name),
+        style.dim(&metrics)
+    );
 }
 
 fn print_summary_and_footer(ctx: &ReportContext<'_>) {
@@ -283,89 +307,125 @@ fn counts(ctx: &ReportContext<'_>) -> (usize, usize, usize, usize) {
 }
 
 fn print_feasible_outcome(ctx: &ReportContext<'_>) {
+    let s = &ctx.style;
     let (placed, unplaced, active, empty) = counts(ctx);
     let total_nodes = ctx.nodes.len();
+    let placed_str = s.bold_green(&format!("{placed} {} placed", noun(placed, "Pod", "Pods")));
+    let used_str = s.bold(&format!(
+        "{active} of {total_nodes} {} used",
+        noun(total_nodes, "node", "nodes")
+    ));
     if let Some(adm) = ctx.written.admission {
+        let unp_raw = format!("{unplaced} unplaced");
+        let unp_str = if unplaced > 0 {
+            s.bold_yellow(&unp_raw)
+        } else {
+            unp_raw
+        };
         println!(
-            "Blueprint: {placed} {} placed, {unplaced} unplaced (admission: {}), {active} of {total_nodes} {} used.",
-            noun(placed, "Pod", "Pods"),
-            adm.label(),
-            noun(total_nodes, "node", "nodes")
+            "{} {placed_str}, {unp_str} (admission: {}), {used_str}.",
+            s.bold("Blueprint:"),
+            adm.label()
         );
         print_gpu_allocation_line(ctx);
     } else {
+        let empty_str = s.cyan(&format!("{empty} empty"));
         println!(
-            "Blueprint: {placed} {} placed, {active} of {total_nodes} {} used, {empty} empty.",
-            noun(placed, "Pod", "Pods"),
-            noun(total_nodes, "node", "nodes")
+            "{} {placed_str}, {used_str}, {empty_str}.",
+            s.bold("Blueprint:")
         );
     }
     print_optional_notes(ctx);
-    print_feasible_footer(ctx.out_path, unplaced);
+    print_feasible_footer(ctx.out_path, unplaced, s);
 }
 
 fn print_gpu_allocation_line(ctx: &ReportContext<'_>) {
     let (placed_gpu, cap_gpu) = gpu_allocation(&ctx.best.assignment, ctx.pods, ctx.nodes);
     if cap_gpu > 0.0 {
         println!(
-            "GPU Allocation: {placed_gpu:.2} of {cap_gpu:.0} GPUs ({:.2}%)",
+            "{} {placed_gpu:.2} of {cap_gpu:.0} GPUs ({:.2}%)",
+            ctx.style.bold("GPU Allocation:"),
             100.0 * placed_gpu / cap_gpu
         );
     }
 }
 
 fn print_optional_notes(ctx: &ReportContext<'_>) {
+    let s = &ctx.style;
     if let Some(pct) = ctx.headroom {
-        println!("Headroom:  >= {pct:.1}% capacity kept free on every node.");
+        println!(
+            "{}  >= {pct:.1}% capacity kept free on every node.",
+            s.green("Headroom:")
+        );
     }
     let aff = ctx.best.scorecard.affinity_violations as usize;
     let spread = ctx.best.scorecard.topology_spread_penalty;
     if aff > 0 && spread > 1e-9 {
         println!(
-            "Warnings:  {aff} soft affinity {} unmet; topology spread penalty {spread:.2} (preferences only).",
-            noun(aff, "rule", "rules")
+            "{}  {aff} soft affinity {} unmet; topology spread penalty {spread:.2} {}.",
+            s.yellow("Warnings:"),
+            noun(aff, "rule", "rules"),
+            s.dim("(preferences only)")
         );
     } else if aff > 0 {
         println!(
-            "Warnings:  {aff} soft affinity {} unmet (preferences only).",
-            noun(aff, "rule", "rules")
+            "{}  {aff} soft affinity {} unmet {}.",
+            s.yellow("Warnings:"),
+            noun(aff, "rule", "rules"),
+            s.dim("(preferences only)")
         );
     } else if spread > 1e-9 {
-        println!("Warnings:  topology spread penalty {spread:.2} (preference only).");
+        println!(
+            "{}  topology spread penalty {spread:.2} {}.",
+            s.yellow("Warnings:"),
+            s.dim("(preference only)")
+        );
     }
 }
 
-fn print_feasible_footer(out_path: &str, unplaced: usize) {
-    println!("\n{DIVIDER}\n");
+fn print_feasible_footer(out_path: &str, unplaced: usize, s: &Palette) {
+    println!("\n{}\n", s.dim(DIVIDER));
     if unplaced > 0 {
-        println!("Saved the partial blueprint to: {out_path}\n");
+        println!("Saved the partial blueprint to: {}\n", s.cyan(out_path));
         println!(
-            "Note: {unplaced} {} listed under \"unplaced:\". \"kuberina render\" rejects partial blueprints.",
+            "{} {unplaced} {} listed under \"unplaced:\". \"kuberina render\" rejects partial blueprints.",
+            s.yellow("Note:"),
             noun(unplaced, "Pod is", "Pods are")
         );
         return;
     }
-    println!("Saved the blueprint to: {out_path}\n");
+    println!("Saved the blueprint to: {}\n", s.cyan(out_path));
     println!("To write manifests pinned to these nodes, run:");
-    println!("    kuberina render --blueprint \"{out_path}\" --out <dir> <manifests>");
+    println!(
+        "    {}",
+        s.bold(&format!(
+            "kuberina render --blueprint \"{out_path}\" --out <dir> <manifests>"
+        ))
+    );
 }
 
 fn print_reserve_outcome(ctx: &ReportContext<'_>, headroom: f64, over: &ResourceVector) {
+    let s = &ctx.style;
     let (placed, _, active, _) = counts(ctx);
     let total_nodes = ctx.nodes.len();
     println!(
-        "Blueprint: {placed} {} placed, {active} of {total_nodes} {} used (fits node capacity, exceeds {headroom:.1}% headroom).",
+        "{} {placed} {} placed, {active} of {total_nodes} {} used {}.",
+        s.bold_yellow("Blueprint:"),
         noun(placed, "Pod", "Pods"),
-        noun(total_nodes, "node", "nodes")
+        noun(total_nodes, "node", "nodes"),
+        s.yellow(&format!(
+            "(fits node capacity, exceeds {headroom:.1}% headroom)"
+        ))
     );
+    let tilde = s.yellow("~");
     for (dim, unit, amount) in overflowing_dimensions(over) {
-        println!("  ~ {dim}: uses {amount:.2} {unit} of the reserved headroom");
+        println!(
+            "  {tilde} {}: uses {amount:.2} {unit} of the reserved headroom",
+            s.bold(dim)
+        );
     }
-    println!("\n{DIVIDER}\n");
-    println!(
-        "Saved the blueprint to: {out_path}\n",
-        out_path = ctx.out_path
-    );
+    println!("\n{}\n", s.dim(DIVIDER));
+    println!("Saved the blueprint to: {}\n", s.cyan(ctx.out_path));
     println!(
         "Lower --headroom or add nodes to keep the full {headroom:.1}% reserve. \"kuberina render\" still accepts this file."
     );
@@ -377,29 +437,39 @@ fn print_infeasible_outcome(
     selector_violations: usize,
     gang_penalty: f64,
 ) {
+    let s = &ctx.style;
     println!(
-        "Error: Cannot place all {} {} on the given {} {}.",
+        "{} Cannot place all {} {} on the given {} {}.",
+        s.bold_red("Error:"),
         ctx.pods.len(),
         noun(ctx.pods.len(), "Pod", "Pods"),
         ctx.nodes.len(),
         noun(ctx.nodes.len(), "node", "nodes")
     );
+    let bang = s.bold_red("!");
     for (dim, unit, amount) in overflowing_dimensions(over) {
-        println!("  ! {dim}: needs {amount:.2} more {unit} than available");
+        println!(
+            "  {bang} {}: needs {amount:.2} more {unit} than available",
+            s.bold(dim)
+        );
     }
     if selector_violations > 0 {
         println!(
-            "  ! nodeSelector: {selector_violations} {} matched no eligible node",
+            "  {bang} {}: {selector_violations} {} matched no eligible node",
+            s.bold("nodeSelector"),
             noun(selector_violations, "Pod", "Pods")
         );
     }
     if gang_penalty > 1e-9 {
-        println!("  ! groups: one or more Pod groups could not meet min_members");
+        println!(
+            "  {bang} {}: one or more Pod groups could not meet min_members",
+            s.bold("groups")
+        );
     }
-    println!("\n{DIVIDER}\n");
+    println!("\n{}\n", s.dim(DIVIDER));
     println!(
         "Wrote failed assignment for inspection to: {}\n",
-        ctx.out_path
+        s.cyan(ctx.out_path)
     );
     println!(
         "Do not deploy this file (\"kuberina render\" will reject it). Add nodes or lower Pod requests."
@@ -485,7 +555,7 @@ mod tests {
     fn fitting_the_cluster_but_not_the_reserve_returns_exit_two() {
         let nodes = vec![sample_node("n", 10.0)];
         let reserved = vec![sample_node("n", 8.0)];
-        let pods = vec![sample_pod("p", 9.0)];
+        let pods = vec![pod_with_cpu(9.0)];
         let bp = sample_blueprint(vec![0], &pods, 1);
         let verdict = classify(&bp, &pods, &nodes, &reserved, Some(20.0));
         assert_eq!(verdict.exit_code(), 2);
@@ -493,6 +563,10 @@ mod tests {
             Verdict::ReserveNotMet { over, .. } => assert!((over.cpu - 1.0).abs() < 1e-9),
             _ => panic!("expected ReserveNotMet"),
         }
+    }
+
+    fn pod_with_cpu(cpu: f64) -> Pod {
+        sample_pod("p", cpu)
     }
 
     #[test]

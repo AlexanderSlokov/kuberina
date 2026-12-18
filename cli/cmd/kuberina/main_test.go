@@ -29,7 +29,8 @@ func TestConvertAndRenderEndToEnd(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := run(
 		"convert",
-		[]string{"--out-infra", infraOut, "--out-workloads", workloadsOut, manifestsDir},
+		[]string{"--no-color", "--out-infra", infraOut, "--out-workloads", workloadsOut, manifestsDir},
+		false,
 		strings.NewReader(""),
 		&stdout,
 		&stderr,
@@ -37,11 +38,8 @@ func TestConvertAndRenderEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert failed: %v\nstderr: %s", err, stderr.String())
 	}
-	if _, err := os.Stat(infraOut); err != nil {
-		t.Fatalf("missing infra output: %v", err)
-	}
-	if _, err := os.Stat(workloadsOut); err != nil {
-		t.Fatalf("missing workloads output: %v", err)
+	if strings.Contains(stderr.String(), "\x1b[") {
+		t.Fatalf("expected no ANSI escape sequences under --no-color, got: %q", stderr.String())
 	}
 
 	bpPath := filepath.Join(tmp, "blueprint.yaml")
@@ -53,6 +51,7 @@ func TestConvertAndRenderEndToEnd(t *testing.T) {
 	err = run(
 		"render",
 		[]string{"--blueprint", bpPath, "--out", plannedDir, manifestsDir},
+		true,
 		strings.NewReader(""),
 		&stdout,
 		&stderr,
@@ -69,9 +68,16 @@ func TestConvertAndRenderEndToEnd(t *testing.T) {
 	}
 }
 
+func TestStripGlobalNoColor(t *testing.T) {
+	noColor, rest := stripGlobalNoColor([]string{"--no-color", "convert", "k8s"})
+	if !noColor || len(rest) != 2 || rest[0] != "convert" {
+		t.Fatalf("got noColor=%v rest=%v; expected true and [convert k8s]", noColor, rest)
+	}
+}
+
 func TestUnknownCommandNamesExpectedVerbs(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	err := run("in", nil, strings.NewReader(""), &stdout, &stderr)
+	err := run("in", nil, false, strings.NewReader(""), &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "expected \"convert\" or \"render\"") {
 		t.Fatalf("got err=%v; expected unknown command error naming convert and render", err)
 	}

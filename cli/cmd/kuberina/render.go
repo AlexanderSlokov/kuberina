@@ -5,14 +5,19 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 
 	"github.com/AlexanderSlokov/kuberina/cli/internal/ir"
 	"github.com/AlexanderSlokov/kuberina/cli/internal/k8s"
 	"github.com/AlexanderSlokov/kuberina/cli/internal/render"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/termstyle"
 )
 
-func runRender(args []string, stdin io.Reader, stderr io.Writer) error {
-	fs := flagSet("render", stderr)
+const divider = "─────────────────────────────────────────────────────────────────────────────"
+
+func runRender(args []string, globalNoColor bool, stdin io.Reader, stderr io.Writer) error {
+	fs, subNoColor := flagSet("render", stderr)
 	blueprint := fs.String("blueprint", "", "path to the approved Blueprint YAML file (required)")
 	outDir := fs.String("out", "", "output directory for rendered Kubernetes manifests (required)")
 	if err := fs.Parse(args); err != nil {
@@ -28,7 +33,8 @@ func runRender(args []string, stdin io.Reader, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return renderManifests(*blueprint, *outDir, sources, stdin, stderr)
+	style := termstyle.ForWriter(stderr, globalNoColor || *subNoColor)
+	return renderManifests(*blueprint, *outDir, sources, stdin, stderr, style)
 }
 
 func renderManifests(
@@ -36,6 +42,7 @@ func renderManifests(
 	sources []k8s.Source,
 	stdin io.Reader,
 	stderr io.Writer,
+	style termstyle.Palette,
 ) error {
 	bp, err := ir.LoadBlueprint(blueprintPath)
 	if err != nil {
@@ -56,20 +63,36 @@ func renderManifests(
 	if err := render.WriteAll(outDir, rendered); err != nil {
 		return err
 	}
-	reportRendered(stderr, outDir, rendered, placements)
+	reportRendered(stderr, outDir, rendered, placements, style)
 	return nil
 }
-
-const divider = "─────────────────────────────────────────────────────────────────────────────"
 
 func reportRendered(
 	stderr io.Writer,
 	outDir string,
 	rendered []render.Rendered,
 	placements map[string]render.Placement,
+	style termstyle.Palette,
 ) {
 	fmt.Fprintln(stderr, "Kuberina added required nodeAffinity to the planned workloads:")
-	fmt.Fprint(stderr, render.Summarize(placements))
-	fmt.Fprintf(stderr, "\n%s\n\nWrote %d manifest file(s) to: %s\n\n", divider, len(rendered), outDir)
-	fmt.Fprintf(stderr, "No cluster was modified. To deploy, examine the files and run:\n    kubectl apply -f %q\n", outDir)
+	printPlacementLines(stderr, placements, style)
+	fmt.Fprintf(stderr, "\n%s\n\nWrote %d manifest file(s) to: %s\n\n",
+		style.Dim(divider), len(rendered), style.Cyan(outDir))
+	cmd := style.Bold(fmt.Sprintf("kubectl apply -f %q", outDir))
+	fmt.Fprintf(stderr, "No cluster was modified. To deploy, examine the files and run:\n    %s\n", cmd)
+}
+
+func printPlacementLines(stderr io.Writer, placements map[string]render.Placement, style termstyle.Palette) {
+	identities := make([]string, 0, len(placements))
+	for id := range placements {
+		identities = append(identities, id)
+	}
+	sort.Strings(identities)
+	tilde := style.Yellow("~")
+	for _, id := range identities {
+		p := placements[id]
+		meta := style.Dim(fmt.Sprintf("(%d replica(s))", p.Replicas))
+		fmt.Fprintf(stderr, "  %s %s  -> %s %s\n",
+			tilde, style.Bold(id), strings.Join(p.Nodes, ", "), meta)
+	}
 }

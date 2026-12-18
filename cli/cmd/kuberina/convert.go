@@ -9,10 +9,11 @@ import (
 	"github.com/AlexanderSlokov/kuberina/cli/internal/convert"
 	"github.com/AlexanderSlokov/kuberina/cli/internal/ir"
 	"github.com/AlexanderSlokov/kuberina/cli/internal/k8s"
+	"github.com/AlexanderSlokov/kuberina/cli/internal/termstyle"
 )
 
-func runConvert(args []string, stdin io.Reader, stderr io.Writer) error {
-	fs := flagSet("convert", stderr)
+func runConvert(args []string, globalNoColor bool, stdin io.Reader, stderr io.Writer) error {
+	fs, subNoColor := flagSet("convert", stderr)
 	outInfra := fs.String("out-infra", "", "output file path for the Infrastructure YAML document")
 	outWorkloads := fs.String("out-workloads", "", "output file path for the Workloads YAML document")
 	if err := fs.Parse(args); err != nil {
@@ -32,8 +33,9 @@ func runConvert(args []string, stdin io.Reader, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	reportWarnings(stderr, result.Warnings)
-	return writeDocuments(stderr, result, *outInfra, *outWorkloads)
+	style := termstyle.ForWriter(stderr, globalNoColor || *subNoColor)
+	reportWarnings(stderr, result.Warnings, style)
+	return writeDocuments(stderr, result, *outInfra, *outWorkloads, style)
 }
 
 func convertSources(sources []k8s.Source, stdin io.Reader) (*convert.Result, error) {
@@ -44,21 +46,27 @@ func convertSources(sources []k8s.Source, stdin io.Reader) (*convert.Result, err
 	return convert.Convert(objects)
 }
 
-func writeDocuments(stderr io.Writer, result *convert.Result, infraPath, workloadsPath string) error {
+func writeDocuments(
+	stderr io.Writer,
+	result *convert.Result,
+	infraPath, workloadsPath string,
+	style termstyle.Palette,
+) error {
 	fmt.Fprintln(stderr, "Kuberina converted manifests to IR v1:")
+	plus := style.Green("+")
 	if infraPath != "" {
 		if err := ir.Write(infraPath, result.Infra); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "  + %s  (%d nodes, %d DaemonSets)\n",
-			infraPath, len(result.Infra.Nodes), len(result.Infra.DaemonSets))
+		summary := style.Dim(fmt.Sprintf("(%d nodes, %d DaemonSets)", len(result.Infra.Nodes), len(result.Infra.DaemonSets)))
+		fmt.Fprintf(stderr, "  %s %s  %s\n", plus, style.Cyan(infraPath), summary)
 	}
 	if workloadsPath != "" {
 		if err := ir.Write(workloadsPath, result.Workloads); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "  + %s  (%d workloads across %d namespaces)\n",
-			workloadsPath, countPods(result), len(result.Workloads.Namespaces))
+		summary := style.Dim(fmt.Sprintf("(%d workloads across %d namespaces)", countPods(result), len(result.Workloads.Namespaces)))
+		fmt.Fprintf(stderr, "  %s %s  %s\n", plus, style.Cyan(workloadsPath), summary)
 	}
 	return nil
 }
@@ -72,13 +80,14 @@ func countPods(result *convert.Result) int {
 }
 
 // reportWarnings writes conversion warnings to stderr so unsupported fields are never dropped silently.
-func reportWarnings(stderr io.Writer, warnings []string) {
+func reportWarnings(stderr io.Writer, warnings []string, style termstyle.Palette) {
 	if len(warnings) == 0 {
 		return
 	}
-	fmt.Fprintf(stderr, "%d input item(s) could not be represented in Kuberina IR v1:\n", len(warnings))
+	fmt.Fprintf(stderr, "%s %d input item(s) could not be represented in Kuberina IR v1:\n",
+		style.Yellow("Warnings:"), len(warnings))
 	for _, w := range warnings {
-		fmt.Fprintf(stderr, "  - %s\n", w)
+		fmt.Fprintf(stderr, "  %s %s\n", style.Yellow("~"), w)
 	}
 }
 
