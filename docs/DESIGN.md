@@ -343,19 +343,15 @@ Nếu cho DaemonSet pods vào GA search space:
 
 ## 5. Input Schema
 
-<!-- [Q-Claude] Cần define rõ format của 2 input files:
+The optimization engine reads two YAML files in Kuberina IR v1 format: one node inventory file (`--infra`) and one workload file (`--workloads`). [Kuberina IR v1](references/ir-v1.md) defines the complete schema, the resource units, and the Pod group (`groups:`) syntax. The CLI converts static Kubernetes manifests and exported `Node` manifests into these two files. It does not connect to a live cluster.
 
-  ### 5.1. cluster-topology.yaml
-  - Schema chính xác? Tự define hay reuse K8s Node spec?
-  - Ví dụ: có cần field custom nào ngoài K8s standard (e.g., rack_id, power_zone)?
+### 5.1. Resource requests and limits
 
-  ### 5.2. Workload Manifests
-  - Chấp nhận format gì? Raw K8s Deployment YAML? Helm values? Kustomize?
-  - Có cần đọc từ live cluster (kubectl get deployments) không?
-  - Làm sao biết Pod nào là Gang (AI training batch)?
+Kuberina packs Pods against `requests`. It does not read `limits`.
 
-  Câu hỏi quan trọng: User cung cấp resource requests, resource limits, hay cả hai? Kuberina dùng requests hay limits để tính toán bin packing?
--->
+- **Reason:** `kube-scheduler` uses `requests` to check node capacity during Pod admission. Because Kuberina uses the same rule, the cluster admits every feasible blueprint that Kuberina produces. If Kuberina packed all resources against `limits`, it would reject placements that Kubernetes accepts and would leave large parts of a cluster unused.
+- **Consequence for runtime bursts:** A feasible blueprint proves that the sum of declared `requests` on each node is not more than the node capacity after DaemonSet subtraction. It does not limit peak runtime usage. For `Guaranteed` Pods (`requests` equal to `limits`), reserved capacity and peak usage are equal. For `Burstable` Pods (`requests` less than `limits`), a Pod can use resources up to its `limits`. If several Pods burst at the same time, total usage on the node can be more than the physical node capacity.
+- **Role of `--headroom`:** The `--headroom` flag keeps a percentage of each node free across all eight resource dimensions. Operators use `--headroom` today to keep free capacity for runtime bursts and for cluster growth. Issues [#28](https://github.com/AlexanderSlokov/kuberina/issues/28) and [#29](https://github.com/AlexanderSlokov/kuberina/issues/29) track per-Pod memory packing (`--pack-memory-by`) for `v0.6.0`.
 
 ## 6. Output Schema
 

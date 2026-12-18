@@ -9,20 +9,11 @@ release milestones, see [ROADMAP.md](ROADMAP.md).
 
 ## For the Founder
 
-Agents prepare material for these items. Agents do not make these decisions:
-
-1. **Decide on [#28](https://github.com/AlexanderSlokov/kuberina/issues/28)** (OOM
-   protection policy). This decision unblocks
-   [#29](https://github.com/AlexanderSlokov/kuberina/issues/29) (`--pack-memory-by` and
-   renaming `observed` to `usage`) and `K-1` in [BACKLOG.md](BACKLOG.md).
-1. **Close completed or superseded GitHub issues:**
-   - Close [#26](https://github.com/AlexanderSlokov/kuberina/issues/26) (`P-1` in
-     `BACKLOG.md`; `PAPER.md` now reports the verified `096177e` and `7da3068` MSC Irina
-     runs).
-   - Close [#30](https://github.com/AlexanderSlokov/kuberina/issues/30) (`kuberina-manifest`,
-     superseded by [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md)).
+No open Founder decisions.
 
 ## Future documentation ideas (not yet scheduled)
 
 - Write task guides in `docs/how-to/` for fractional GPU sharing (`gpuDevices`,
   `gpuMilli`) and benchmark admission modes (`--admission`).
+- Rewrite `docs/DESIGN.md` in ASD-STE100 and move it into `docs/explanation/` so all
+  sections match the `cli/` and `engine/` architecture after `v0.5.0`.

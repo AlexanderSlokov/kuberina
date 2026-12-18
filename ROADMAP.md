@@ -118,11 +118,13 @@ protection.
     gangs in `bench/gen_irina_testdata.py` and verify the all-or-nothing gang rule in
     `kuberina check` ([#9](https://github.com/AlexanderSlokov/kuberina/issues/9)).
 - [ ] **Memory safety ([#28](https://github.com/AlexanderSlokov/kuberina/issues/28),
-  [#29](https://github.com/AlexanderSlokov/kuberina/issues/29), `K-1`):**
-  - Add `--pack-memory-by request | usage-p99 | usage-peak | limit`, an optional memory
-    limit in IR v1, and rename `observed` to `usage`.
-  - Document that `--headroom` reserves capacity for growth and bursts, not hard OOM
-    prevention.
+  [#29](https://github.com/AlexanderSlokov/kuberina/issues/29), `M-1` to `M-3`, `K-1`):**
+  - Add `--pack-memory-by request | usage-p99 | usage-peak | limit`, add an optional
+    `limits.ram` field in IR v1, and rename `observed` to `usage` with no alias.
+  - Document that `--headroom` reserves capacity for cluster growth, autoscaling, and node
+    loss, and does not prevent OOM kills.
+  - Report the per-node sum of memory `limits` next to `allocatable` and mark overcommitted
+    nodes in `blueprint.yaml` and `kuberina check`.
   - Report per-node difference between `requests` and `usage` in `kuberina check --html`.
 - [ ] **Additional production traces ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)):**
   Evaluate Kuberina on Alibaba `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.

@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stabilization.
 
 ### Changed
+- **Recorded the `requests`-based packing rule and runtime burst behavior in
+  [`docs/DESIGN.md`](docs/DESIGN.md) §5**
+  ([#10](https://github.com/AlexanderSlokov/kuberina/issues/10), D-2). Kuberina packs Pods
+  against `requests` so every feasible blueprint obeys `kube-scheduler` admission rules,
+  while `--headroom` keeps node capacity free for runtime bursts and cluster growth.
 - **Academic preprint v2 and v3 updates of [`docs/references/PAPER.md`](docs/references/PAPER.md)
   and [`docs/references/PAPER.pdf`](docs/references/PAPER.pdf)** (Zenodo Concept DOI
   `10.5281/zenodo.21582491`; v2 DOI `10.5281/zenodo.25247440`). Replaced non-scholarly web
