@@ -63,19 +63,20 @@ IR and writes `blueprint.yaml`. Design specification:
 [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md) (accepted;
 supersedes [#30](https://github.com/AlexanderSlokov/kuberina/issues/30)).
 
-- [ ] **Isolate benchmark helpers (`B-3`):** Move `alibaba-tune-sequence` from the CLI
+- [x] **Isolate benchmark helpers (`B-3`):** Move `alibaba-tune-sequence` from the CLI
   module into `bench/alibaba/`.
-- [ ] **Rename and clean `kuberina-engine` (`E-1`):** Rename `solver/` to `engine/`, remove
+- [x] **Rename and clean `kuberina-engine` (`E-1`):** Rename `solver/` to `engine/`, remove
   the `plan` subcommand, add `--out` (default `blueprint.yaml`), and rewrite all CLI
-  output, `--help` text, docstrings, and YAML banners to ASD-STE100 without maritime
-  metaphors.
+  output, `--help` text, docstrings, and YAML banners to concise Terraform-style
+  ASD-STE100 with automatic TTY ANSI color and `--no-color` (`NO_COLOR`) support.
 - [ ] **Port verification and HTML reports to Go (`C-1` to `C-4`):** Rename `forge/` to
   `cli/`, extend `cli/internal/ir` for omitted unconstrained capacities and `arrival`,
   implement independent verification in `cli/internal/check`, prove parity across MSC
   Irina and all 36 recorded Alibaba blueprints, and delete Python `inspector/`.
 - [ ] **Expose the four ASD-STE100 commands (`C-1`, `C-5`, `D-5`):** `kuberina convert`,
   `kuberina solve` (which invokes `kuberina-engine` and runs `check` automatically),
-  `kuberina check` (with optional `--html`), and `kuberina render`.
+  `kuberina check` (with optional `--html`), and `kuberina render`, sharing Terraform-style
+  terminal formatting and `--no-color`.
 
 ---
 

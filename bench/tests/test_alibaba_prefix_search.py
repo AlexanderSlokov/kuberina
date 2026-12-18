@@ -55,7 +55,8 @@ class FakeSolverRunner:
         self.calls.append(arguments)
         if self._exit_code is not None:
             return self._exit_code, "", "failed to parse infra"
-        pods = len(read_yaml_document(Path(arguments[4]))["namespaces"]["paib-gpu"])
+        workloads_idx = list(arguments).index("--workloads") + 1
+        pods = len(read_yaml_document(Path(arguments[workloads_idx]))["namespaces"]["paib-gpu"])
         feasible = pods <= self._fits["--no-ga" in arguments]
         stderr = "Phase 1 (FFD): seed fitness = 12.5000\nPhase 2 (GA): converged at generation 3\n"
         return (

@@ -23,16 +23,16 @@ go.work.sum
 
 # env file
 .env
-/solver/target
+/engine/target
 *.html
-# The solver writes its blueprint to the directory it runs in. Benchmark records keep
-# theirs gzipped (kuberina_solution.yaml.gz), which this pattern does not match.
+# The engine writes blueprint.yaml in the directory where it runs by default.
+blueprint.yaml
 kuberina_solution.yaml
 /.idea
 /.vscode
 .claude/settings.local.json
 
-# Compiled Go binaries (make forge-build)
+# Compiled Go binaries (make cli-build / make bench-build)
 /bin
 
 # Python stuffs
