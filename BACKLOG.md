@@ -9,48 +9,23 @@ complete*. When a task is complete, remove it from this file and write the resul
 The sections follow **execution and dependency order**, grouped by the artifact that each
 stage changes:
 
-1. **`v0.5.0` foundation (`RFC-0002`):** Rename `solver/` → `engine/` and `forge/` →
-   `cli/`, port verification from Python `inspector/` to Go `cli/internal/check`, delete
-   `inspector/`, and ship the four ASD-STE100 commands (`convert`, `solve`, `check`,
-   `render`). **Do these tasks before adding new checks or refactoring engine internals**,
-   so no code is written into deleted Python files or pre-rename paths.
 1. **`v0.6.0` engine speed, constraint completeness, and memory safety (`S-1`, `K-2`,
    `B-2`, `M-1` to `M-3`, `K-1`):** Build on the `engine/` and `cli/internal/check`
-   packages from `v0.5.0`. Note that **`S-1` must complete before `B-2`**, because `S-1`
-   checks for zero fitness regression against the current MSC Irina dataset before `B-2`
-   adds Pod groups to that dataset.
+   packages shipped in `v0.5.0`. Note that **`S-1` must complete before `B-2`**, because
+   `S-1` checks for zero fitness regression against the current MSC Irina dataset before
+   `B-2` adds Pod groups to that dataset.
 1. **White paper updates (`docs/references/PAPER.md`):** **Always last. This sequence is a
    rule.** `PAPER.md` reports on the repository as it exists. Complete every code and
    documentation task of a milestone before updating `PAPER.md`.
 
 ---
 
-## Stage 1 — `v0.5.0` unified Go CLI, Go verifier, and ASD-STE100 overhaul ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md))
+## Stage 1 — `v0.6.0` engine speed, constraint completeness, and memory safety
 
-### 1A. Unified Go CLI and Go verifier (`cli/`, retiring `inspector/`)
+Complete **`S-1` before `B-2`** so `S-1` verifies exact fitness parity on the current MSC
+Irina dataset before `B-2` regenerates MSC Irina.
 
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| C-2 | Extend `cli/internal/ir` to distinguish omitted unconstrained node capacities (`+Inf`) from explicit `0.0`, add `Arrival *int` on `Pod`, accept full IR v1 Kubernetes quantity strings on read, and enforce `KnownFields(true)` with golden schema conformance tests against `docs/references/ir-v1.md`. | `cli/internal/ir/` | — | Golden unit tests verify every document kind, unit, omitted-vs-zero capacity rule, `arrival`, and unknown-field error in `docs/references/ir-v1.md`. |
-| C-3 | Implement independent blueprint verification and HTML heatmap generation in `cli/internal/check` and expose `kuberina check --infra ... --workloads ... --blueprint ... [--html ...] [--no-color]`. Cover Phase 0 DaemonSet subtraction, 8-dimension capacity, `nodeSelector`, exhaustive memoized `gpuDevices` search, Kubernetes-semantics affinity counting, and `in-order` / `free` admission checks, formatted with `cli/internal/termstyle`. | `cli/internal/check/`, `cli/cmd/kuberina/` | C-2 | Unit tests cover every check with zero shared code with `engine/`, and all console and HTML labels follow ASD-STE100 and respect `--no-color`. |
-| C-4 | Verify parity of `kuberina check` against Python `inspector/inspector.py` on MSC Irina, the 16 recorded Alibaba consolidation blueprints, and the 20 recorded Alibaba overload blueprints. Switch `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, and `Makefile` (`full-pipeline`) to run `bin/kuberina check`, then delete `inspector/`. | `inspector/` (deleted), `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`, `Makefile` | C-3 | Parity check records zero differences in verdicts and violation counts across all 37 blueprints, `inspector/` is deleted, and `make test` passes without Python for CLI verification. |
-| C-5 | Add `kuberina solve` to `cli/cmd/kuberina/`. `kuberina solve` locates and invokes `kuberina-engine` (`--engine`, `KUBERINA_ENGINE`, sibling directory of `kuberina`, or `PATH`), forwards `--no-color`, and runs `cli/internal/check` automatically on the output `blueprint.yaml` before exiting `0`. | `cli/cmd/kuberina/`, `cli/internal/solve/`, `Makefile` | C-4 | `kuberina solve` runs `kuberina-engine` + automatic `check` end-to-end, returns a non-zero exit code if verification detects any hard violation, and has unit tests using a named fake engine runner. |
-
-### 1B. `v0.5.0` user documentation (`README.md`, tutorials, ADRs)
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| D-5 | Update `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md` (including a note that `research/` is the historical pre-v1 prototype), and `docs/explanation/adr/` for `kuberina` (`convert`, `solve`, `check`, `render`), `kuberina-engine`, and `blueprint.yaml`. | `README.md`, `docs/tutorials/plan-your-first-cluster.md`, `docs/references/ir-v1.md`, `docs/explanation/adr/README.md` | C-5 | Every command example in `README.md` and the tutorial runs cleanly with `bin/kuberina`, and no user workflow mentions `kuberina-forge`, `kuberina_solution.yaml`, or Python `inspector.py`. |
-
----
-
-## Stage 2 — `v0.6.0` engine speed, constraint completeness, and memory safety
-
-*Prerequisites:* Do these tasks **after** Stage 1 (`C-4`) so all verifier edits land in
-`cli/internal/check`. Complete **`S-1` before `B-2`** so `S-1` verifies exact
-fitness parity on the current MSC Irina dataset before `B-2` regenerates MSC Irina.
-
-### 2A. Engine fitness performance (`engine/src/`)
+### 1A. Engine fitness performance (`engine/src/`)
 
 **ROADMAP:** Phase 2 (`v0.6.0`), *Search speed and quality* ·
 **Evidence:** `docs/references/sessions/2026-11-01-irina-with-affinity.md`
@@ -59,11 +34,11 @@ fitness parity on the current MSC Irina dataset before `B-2` regenerates MSC Iri
 |---|---|---|---|---|
 | S-1 | Convert affinity targets and topology spread groups to integer indices once at load time, and evaluate only the delta that a mutation changes. (**Run before `B-2`.**) | `engine/src/model.rs`, `engine/src/target_resolution.rs`, `engine/src/fitness.rs` | — | MSC Irina seed fitness and final fitness match commit `7da3068` to the last digit in both full-packing and `--headroom 20` modes, and one call of `compute_fitness` takes less than `1 ms` on the FFD seed (down from `12.3 ms`). Recorded in `docs/references/sessions/`. |
 
-### 2B. Topology spread and gang verification (`cli/` + `engine/` + `bench/`)
+### 1B. Topology spread and gang verification (`cli/` + `engine/` + `bench/`)
 
 #### K-2 — Support standard Kubernetes topology keys in `topologySpread`
 
-**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** C-4, E-1 ·
+**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** — ·
 **Found:** 2026-10-31 at commit `c15a04c`
 
 `kuberina convert` copies `topologyKey` verbatim (for example,
@@ -84,7 +59,7 @@ eligible `az-1` stays empty (`maxSkew: 1`, actual skew `2`, reported penalty `0.
 #### B-2 — Add Pod groups (gangs) to the MSC Irina benchmark
 
 **Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
-**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** C-4, E-1, **S-1**
+**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** **S-1**
 
 IR v1 supports explicit `groups:` (`min_members`, `colocate`), but
 `bench/gen_irina_testdata.py` generates zero Pod groups (`|G| = 0`). Thus, Gang Repair and
@@ -100,7 +75,7 @@ group Forward Checking are not exercised on MSC Irina.
   group `nodeSelector` rules independently of `kuberina-engine`.
 - A new session record documents the updated MSC Irina baseline fitness and runtime.
 
-### 2C. Memory packing and usage divergence (`cli/` + `engine/`)
+### 1C. Memory packing and usage divergence (`cli/` + `engine/`)
 
 **Issues:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
 [#28](https://github.com/AlexanderSlokov/kuberina/issues/28) (decided),
@@ -109,17 +84,7 @@ group Forward Checking are not exercised on MSC Irina.
 
 | ID | Task | Changes | Depends on | Done when |
 |---|---|---|---|---|
-| M-1 | Add optional `limits` (`ram`) to workload declarations and rename `observed` to `usage` outright with no alias in IR v1. Update `kuberina convert` to emit `limits.ram` from `resources.limits.memory`, and update fixtures that still use `observed`. | `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/`, `cli/testdata/`, `engine/testdata/` | C-2 | Golden unit tests in `cli/internal/ir/` accept `limits.ram` and `usage`, reject `observed` with an unknown-field error naming `observed`, and `kuberina convert` writes `limits.ram` from Kubernetes manifests. |
-| M-2 | Parse `limits.ram` and `usage` (rejecting `observed`) in `kuberina-engine` and implement `--pack-memory-by request \| usage-p99 \| usage-peak \| limit` (`max(request, selected)` on RAM only; fall back to `request` when `usage` is absent; emit a warning when `limit` is selected for a Pod without `limits.ram`). Report per-node sum of memory `limits` next to `allocatable` and flag overcommitted nodes in `blueprint.yaml`. Update `--headroom` `--help` text to state that it reserves capacity for growth and does not prevent OOM kills. | `engine/src/parser.rs`, `engine/src/model.rs`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/` | E-1, M-1 | Without `--pack-memory-by`, MSC Irina FFD seed fitness matches `1,587,653.1260` (full packing) and `2,311,466.1293` (`--headroom 20`) to the last digit; on one 64 GiB node with 16 Pods (`request: 4Gi`, `limit: 8Gi`), `request` places 16 Pods and `limit` places 8; `usage-p99` and `usage-peak` fall back to `request` when `usage` is absent; and `blueprint.yaml` reports per-node memory-limit sums and overcommitted status. |
-| M-3 | Forward `--pack-memory-by` in `kuberina solve` and verify per-Pod packed memory and per-node memory-limit overcommit independently in `cli/internal/check` (`kuberina check`). Update `README.md` for `--pack-memory-by` and `--headroom`, and record the fixture and MSC Irina checks in `docs/references/sessions/` (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/`, `cli/internal/solve/`, `cli/cmd/kuberina/`, `README.md`, `docs/references/sessions/` | C-5, D-5, M-2 | `kuberina check` reports the exact same per-Pod packed memory and overcommitted nodes as `kuberina-engine` with zero shared code, `README.md` and `docs/references/ir-v1.md` document `limits`, `usage`, `--pack-memory-by`, and `--headroom`, and a session record documents the runs. |
-| K-1 | Display per-node divergence between declared `requests` and recorded `usage` alongside the utilization heatmap in `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13), [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/` | C-4, M-3 | `kuberina check --html` displays per-node divergence between `requests` and `usage`, and an absent `usage` block leaves all outputs unchanged. |
-
----
-
-## Stage 3 — White paper updates (`docs/references/PAPER.md`)
-
-**Do each paper item only after its upstream repository tasks are complete.**
-
-| ID | Task | Issue / Depends on | Done when |
-|---|---|---|---|
-| P-2 | Update toolchain component names and pipeline figure in `docs/references/PAPER.md`, `docs/references/paper/main.tex`, and `docs/references/paper/fig_pipeline.py` (`kuberina` Go CLI with integrated Go verifier, `kuberina-engine` Rust core, `blueprint.yaml`) | Depends on C-5, E-1, D-5 | `PAPER.md`, `fig1_pipeline.svg`, and `PAPER.pdf` match the shipped `cli/` and `engine/` repository state and pass `make paper-test` |
+| M-1 | Add optional `limits` (`ram`) to workload declarations and rename `observed` to `usage` outright with no alias in IR v1. Update `kuberina convert` to emit `limits.ram` from `resources.limits.memory`, and update fixtures that still use `observed`. | `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/`, `cli/testdata/`, `engine/testdata/` | — | Golden unit tests in `cli/internal/ir/` accept `limits.ram` and `usage`, reject `observed` with an unknown-field error naming `observed`, and `kuberina convert` writes `limits.ram` from Kubernetes manifests. |
+| M-2 | Parse `limits.ram` and `usage` (rejecting `observed`) in `kuberina-engine` and implement `--pack-memory-by request \| usage-p99 \| usage-peak \| limit` (`max(request, selected)` on RAM only; fall back to `request` when `usage` is absent; emit a warning when `limit` is selected for a Pod without `limits.ram`). Report per-node sum of memory `limits` next to `allocatable` and flag overcommitted nodes in `blueprint.yaml`. Update `--headroom` `--help` text to state that it reserves capacity for growth and does not prevent OOM kills. | `engine/src/parser.rs`, `engine/src/model.rs`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/` | M-1 | Without `--pack-memory-by`, MSC Irina FFD seed fitness matches `1,587,653.1260` (full packing) and `2,311,466.1293` (`--headroom 20`) to the last digit; on one 64 GiB node with 16 Pods (`request: 4Gi`, `limit: 8Gi`), `request` places 16 Pods and `limit` places 8; `usage-p99` and `usage-peak` fall back to `request` when `usage` is absent; and `blueprint.yaml` reports per-node memory-limit sums and overcommitted status. |
+| M-3 | Forward `--pack-memory-by` in `kuberina solve` and verify per-Pod packed memory and per-node memory-limit overcommit independently in `cli/internal/check` (`kuberina check`). Update `README.md` for `--pack-memory-by` and `--headroom`, and record the fixture and MSC Irina checks in `docs/references/sessions/` (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/`, `cli/internal/solve/`, `cli/cmd/kuberina/`, `README.md`, `docs/references/sessions/` | M-2 | `kuberina check` reports the exact same per-Pod packed memory and overcommitted nodes as `kuberina-engine` with zero shared code, `README.md` and `docs/references/ir-v1.md` document `limits`, `usage`, `--pack-memory-by`, and `--headroom`, and a session record documents the runs. |
+| K-1 | Display per-node divergence between declared `requests` and recorded `usage` alongside the utilization heatmap in `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13), [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/` | M-3 | `kuberina check --html` displays per-node divergence between `requests` and `usage`, and an absent `usage` block leaves all outputs unchanged. |

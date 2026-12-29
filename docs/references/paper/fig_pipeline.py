@@ -1,4 +1,4 @@
-"""Figure 1: Three-component offline pre-deployment toolchain and Kuberina IR v1."""
+"""Figure 1: Offline pre-deployment toolchain (`kuberina` Go CLI and `kuberina-engine` Rust core)."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,8 +82,8 @@ def _draw_all_stages(ax: Axes, palette: AcademicPalette) -> None:
             1.32,
             2.02,
             1.28,
-            "kuberina-forge in",
-            "Go Frontend:\nUnit & Label Norm.",
+            "kuberina convert",
+            "Go CLI:\nUnit & Label Norm.",
             "#E0F2FE",
             palette.teal,
             palette.navy,
@@ -93,8 +93,8 @@ def _draw_all_stages(ax: Axes, palette: AcademicPalette) -> None:
             1.32,
             2.16,
             1.28,
-            "kuberina-solver",
-            "Rust Engine:\nPh0 -> FFD/BFD -> GA",
+            "kuberina-engine",
+            "Rust Engine (via solve):\nPh0 -> FFD/BFD -> GA",
             "#DBEAFE",
             palette.navy,
             palette.navy,
@@ -104,8 +104,8 @@ def _draw_all_stages(ax: Axes, palette: AcademicPalette) -> None:
             1.32,
             2.06,
             1.28,
-            "kuberina-forge out",
-            "Go Linker:\nInject nodeAffinity",
+            "kuberina render",
+            "Go CLI:\nInject nodeAffinity",
             "#E0F2FE",
             palette.teal,
             palette.navy,
@@ -126,8 +126,8 @@ def _draw_all_stages(ax: Axes, palette: AcademicPalette) -> None:
             0.28,
             6.80,
             0.66,
-            "inspector.py (Independent Python Verifier)",
-            "Zero shared solver code: checks 8D capacity, exact GPU cards & selectors",
+            "kuberina check (Independent Go Verifier)",
+            "Zero shared engine code: checks 8D capacity, exact GPU cards & selectors",
             "#FEF3C7",
             palette.amber,
             "#7C2D12",

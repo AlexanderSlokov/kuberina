@@ -46,7 +46,12 @@ func CPU(s string) (float64, error) {
 	return plain(s, "cpu")
 }
 
-// Memory parses a memory or storage quantity into GiB. "512Mi" is 0.5.
+// Memory parses a Kubernetes manifest memory or storage quantity into GiB.
+// Bare numbers are bytes (Kubernetes convention); "512Mi" is 0.5 GiB.
+//
+// Example:
+//
+//	gib, err := quantity.Memory("512Mi") // 0.5
 func Memory(s string) (float64, error) {
 	bytes, err := bytesOf(s)
 	if err != nil {
@@ -55,13 +60,48 @@ func Memory(s string) (float64, error) {
 	return bytes / bytesPerGiB, nil
 }
 
-// Throughput parses a throughput quantity into MB/s. "5G" is 5000.
+// IRMemory parses a Kuberina IR v1 memory or storage quantity into GiB.
+// Bare numbers are already GiB per ir-v1.md §1; suffixed strings convert to GiB.
+//
+// Example:
+//
+//	gib, err := quantity.IRMemory("256")   // 256.0
+//	gib, err = quantity.IRMemory("512Mi")  // 0.5
+func IRMemory(s string) (float64, error) {
+	trimmed := strings.TrimSpace(s)
+	if n, err := strconv.ParseFloat(trimmed, 64); err == nil {
+		return n, nil
+	}
+	return Memory(trimmed)
+}
+
+// Throughput parses a Kubernetes throughput quantity into MB/s.
+// Bare numbers are bytes/s; "5G" is 5000 MB/s.
+//
+// Example:
+//
+//	mbps, err := quantity.Throughput("5G") // 5000.0
 func Throughput(s string) (float64, error) {
 	base, err := bytesOf(s)
 	if err != nil {
 		return 0, fmt.Errorf("throughput quantity %q: %w", s, err)
 	}
 	return base / 1e6, nil
+}
+
+// IRThroughput parses a Kuberina IR v1 throughput quantity into MB/s.
+// Bare numbers are already MB/s per ir-v1.md §1; suffixed strings convert to MB/s.
+//
+// Example:
+//
+//	mbps, err := quantity.IRThroughput("500") // 500.0
+//	mbps, err = quantity.IRThroughput("5G")   // 5000.0
+func IRThroughput(s string) (float64, error) {
+	trimmed := strings.TrimSpace(s)
+	if n, err := strconv.ParseFloat(trimmed, 64); err == nil {
+		return n, nil
+	}
+	return Throughput(trimmed)
 }
 
 // bytesOf resolves any suffixed quantity to base units, defaulting to bare bytes.

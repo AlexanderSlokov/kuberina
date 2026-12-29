@@ -70,8 +70,14 @@ func (p Palette) Dim(text string) string { return p.wrap("\x1b[2m", text) }
 // Green formats text in green (+ additions).
 func (p Palette) Green(text string) string { return p.wrap("\x1b[32m", text) }
 
+// BoldGreen formats text in bold green (feasible verdicts).
+func (p Palette) BoldGreen(text string) string { return p.wrap("\x1b[1;32m", text) }
+
 // Yellow formats text in yellow (~ in-place updates and warnings).
 func (p Palette) Yellow(text string) string { return p.wrap("\x1b[33m", text) }
+
+// BoldYellow formats text in bold yellow (warning verdicts).
+func (p Palette) BoldYellow(text string) string { return p.wrap("\x1b[1;33m", text) }
 
 // BoldRed formats text in bold red (! hard errors).
 func (p Palette) BoldRed(text string) string { return p.wrap("\x1b[1;31m", text) }

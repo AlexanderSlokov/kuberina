@@ -2,6 +2,8 @@
 //
 //	kuberina convert --out-infra infra.yaml --out-workloads workloads.yaml ./k8s
 //	helm template ./chart | kuberina convert --out-workloads workloads.yaml -
+//	kuberina solve --infra infra.yaml --workloads workloads.yaml --out blueprint.yaml
+//	kuberina check --infra infra.yaml --workloads workloads.yaml --blueprint blueprint.yaml
 //	kuberina render --blueprint blueprint.yaml --out ./planned ./k8s
 //
 // Kuberina runs offline on files and never connects to a live cluster. See
@@ -9,6 +11,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,18 +20,37 @@ import (
 	"github.com/AlexanderSlokov/kuberina/cli/internal/termstyle"
 )
 
+// Version is the semantic version of the kuberina CLI (overridable via -ldflags).
+var Version = "0.5.0"
+
+type exitError struct {
+	code int
+	err  error
+}
+
+func (e exitError) Error() string {
+	if e.err == nil {
+		return ""
+	}
+	return e.err.Error()
+}
+
 const usage = `kuberina — pre-deployment Pod placement planner for Kubernetes.
 
 Usage:
   kuberina convert [flags] <source>...   convert Kubernetes manifests to Kuberina IR v1
+  kuberina solve   [flags]               run kuberina-engine and verify the resulting blueprint
+  kuberina check   [flags]               independently verify a blueprint against IR v1 inputs
   kuberina render  [flags] <source>...   write manifests with required nodeAffinity from a blueprint
+  kuberina version                       print the kuberina version
 
 Global flags:
   --no-color   disable ANSI color escape codes in terminal output
+  --version    print the kuberina version
 
 A source is a file, a directory, or "-" for standard input.
 
-Run "kuberina convert -h" or "kuberina render -h" to see the flags of each command.
+Run "kuberina <command> -h" to see the flags of each command.
 `
 
 func main() {
@@ -38,10 +60,23 @@ func main() {
 		os.Exit(2)
 	}
 	if err := run(rest[0], rest[1:], noColor, os.Stdin, os.Stdout, os.Stderr); err != nil {
-		style := termstyle.ForWriter(os.Stderr, noColor)
-		fmt.Fprintf(os.Stderr, "%s %v\n", style.BoldRed("kuberina:"), err)
-		os.Exit(1)
+		handleError(err, noColor)
 	}
+}
+
+func handleError(err error, noColor bool) {
+	code := 1
+	msg := err.Error()
+	var ee exitError
+	if errors.As(err, &ee) {
+		code = ee.code
+		msg = ee.Error()
+	}
+	if msg != "" {
+		style := termstyle.ForWriter(os.Stderr, noColor)
+		fmt.Fprintf(os.Stderr, "%s %s\n", style.BoldRed("kuberina:"), msg)
+	}
+	os.Exit(code)
 }
 
 func stripGlobalNoColor(args []string) (bool, []string) {
@@ -55,13 +90,20 @@ func run(command string, args []string, globalNoColor bool, stdin io.Reader, std
 	switch command {
 	case "convert":
 		return runConvert(args, globalNoColor, stdin, stderr)
+	case "solve":
+		return runSolve(args, globalNoColor, stdout, stderr)
+	case "check":
+		return runCheck(args, globalNoColor, stdout, stderr)
 	case "render":
 		return runRender(args, globalNoColor, stdin, stderr)
+	case "version", "--version", "-v":
+		fmt.Fprintf(stdout, "kuberina %s\n", Version)
+		return nil
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return nil
 	}
-	return fmt.Errorf("unknown command %q; expected \"convert\" or \"render\"", command)
+	return fmt.Errorf("unknown command %q; expected \"convert\", \"solve\", \"check\", \"render\", or \"version\"", command)
 }
 
 // flagSet builds a subcommand flag set with --no-color pre-registered.
@@ -70,7 +112,7 @@ func flagSet(name string, stderr io.Writer) (*flag.FlagSet, *bool) {
 	fs.SetOutput(stderr)
 	noColor := fs.Bool("no-color", false, "disable ANSI color escape codes in terminal output")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: kuberina %s [flags] <source>...\n\nFlags:\n", name)
+		fmt.Fprintf(stderr, "Usage: kuberina %s [flags]\n\nFlags:\n", name)
 		fs.PrintDefaults()
 	}
 	return fs, noColor

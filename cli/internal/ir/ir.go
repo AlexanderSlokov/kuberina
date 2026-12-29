@@ -4,6 +4,8 @@
 // engine/src/parser.rs holds the Rust types. Every field here must match the specification.
 package ir
 
+import "math"
+
 const (
 	// APIVersion every document Kuberina writes carries.
 	APIVersion = "kuberina.io/v1"
@@ -13,23 +15,118 @@ const (
 	KindBlueprint      = "Blueprint"
 )
 
+// Dimension identifies one of the eight Kuberina IR v1 resource dimensions.
+type Dimension uint8
+
+const (
+	DimCPU Dimension = iota
+	DimRAM
+	DimGPU
+	DimStorage
+	DimDiskRead
+	DimDiskWrite
+	DimNetIn
+	DimNetOut
+	DimCount
+)
+
+// DimensionNames maps each Dimension to its display name in ASD-STE100 reports.
+var DimensionNames = [DimCount]string{
+	DimCPU:       "CPU",
+	DimRAM:       "RAM",
+	DimGPU:       "GPU",
+	DimStorage:   "Storage",
+	DimDiskRead:  "Disk Read",
+	DimDiskWrite: "Disk Write",
+	DimNetIn:     "Net In",
+	DimNetOut:    "Net Out",
+}
+
+// DimensionMask records which dimensions were explicitly present in a YAML resource block.
+type DimensionMask uint8
+
+// Vector8D holds one numeric value for each of the eight resource dimensions.
+type Vector8D [DimCount]float64
+
 // Resources is the eight-dimensional block used for capacity and for demand.
 //
 // Units are normative: CPU in cores, RAM and storage in GiB, GPU in whole devices,
 // disk and network throughput in MB/s.
 type Resources struct {
-	CPU     float64    `yaml:"cpu,omitempty"`
-	RAM     float64    `yaml:"ram,omitempty"`
-	GPU     float64    `yaml:"gpu,omitempty"`
-	Storage float64    `yaml:"storage,omitempty"`
-	Disk    *DiskIO    `yaml:"disk,omitempty"`
-	Network *NetworkIO `yaml:"network,omitempty"`
+	CPU      float64    `yaml:"cpu,omitempty"`
+	RAM      float64    `yaml:"ram,omitempty"`
+	GPU      float64    `yaml:"gpu,omitempty"`
+	Storage  float64    `yaml:"storage,omitempty"`
+	Disk     *DiskIO    `yaml:"disk,omitempty"`
+	Network  *NetworkIO `yaml:"network,omitempty"`
+	declared DimensionMask
 }
 
 // Empty reports whether nothing was declared, so the caller can omit the block.
 func (r Resources) Empty() bool {
 	return r.CPU == 0 && r.RAM == 0 && r.GPU == 0 && r.Storage == 0 &&
 		r.Disk == nil && r.Network == nil
+}
+
+// Has reports whether dim was explicitly declared when r was read from YAML.
+//
+// Example:
+//
+//	if node.Allocatable.Has(ir.DimGPU) { /* explicit value, possibly 0 */ }
+func (r Resources) Has(dim Dimension) bool {
+	return r.declared&(1<<dim) != 0
+}
+
+// MarkDeclared marks dim as explicitly present in r.
+//
+// Example:
+//
+//	r.MarkDeclared(ir.DimGPU)
+func (r *Resources) MarkDeclared(dim Dimension) {
+	r.declared |= 1 << dim
+}
+
+// DemandVector projects r onto an 8D vector where omitted dimensions default to 0.
+//
+// Example:
+//
+//	demand := pod.Requests.DemandVector()
+func (r Resources) DemandVector() Vector8D {
+	v := Vector8D{
+		DimCPU:     r.CPU,
+		DimRAM:     r.RAM,
+		DimGPU:     r.GPU,
+		DimStorage: r.Storage,
+	}
+	if r.Disk != nil {
+		v[DimDiskRead] = r.Disk.Read
+		v[DimDiskWrite] = r.Disk.Write
+	}
+	if r.Network != nil {
+		v[DimNetIn] = r.Network.In
+		v[DimNetOut] = r.Network.Out
+	}
+	return v
+}
+
+// CapacityVector projects r onto an 8D capacity vector per ir-v1.md §1.
+// Explicitly declared dimensions keep their value (including 0.0); omitted
+// dimensions become +Inf (unconstrained).
+//
+// Example:
+//
+//	capVec := node.Allocatable.CapacityVector()
+func (r Resources) CapacityVector() Vector8D {
+	demand := r.DemandVector()
+	var capVec Vector8D
+	for d := Dimension(0); d < DimCount; d++ {
+		if r.Has(d) {
+			capVec[d] = demand[d]
+			continue
+		}
+		capVec[d] = math.Inf(1)
+	}
+	return capVec
 }
 
 type DiskIO struct {
@@ -98,6 +195,8 @@ type Pod struct {
 	// GPUMilli is the milli-GPU needed on each of Requests.GPU devices (ir-v1.md §3.4).
 	// Zero means whole devices.
 	GPUMilli int `yaml:"gpuMilli,omitempty"`
+	// Arrival is the optional arrival order index for in-order admission (ir-v1.md §3.5).
+	Arrival *int `yaml:"arrival,omitempty"`
 }
 
 type Toleration struct {

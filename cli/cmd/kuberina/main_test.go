@@ -66,6 +66,34 @@ func TestConvertAndRenderEndToEnd(t *testing.T) {
 	if !strings.Contains(string(renderedWorkloads), "kubernetes.io/hostname") {
 		t.Fatalf("expected nodeAffinity in rendered workloads, got:\n%s", renderedWorkloads)
 	}
+
+	stdout.Reset()
+	stderr.Reset()
+	htmlOut := filepath.Join(tmp, "dashboard.html")
+	err = run(
+		"check",
+		[]string{"--no-color", "--infra", infraOut, "--workloads", workloadsOut, "--blueprint", bpPath, "--html", htmlOut},
+		false,
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("check failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Check passed: 0 hard constraint violations.") {
+		t.Fatalf("unexpected check output: %q", stdout.String())
+	}
+}
+
+func TestVersionPrintsSemanticVersion(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run("--version", nil, false, strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatalf("--version failed: %v", err)
+	}
+	if strings.TrimSpace(stdout.String()) != "kuberina "+Version {
+		t.Fatalf("got %q; want %q", stdout.String(), "kuberina "+Version)
+	}
 }
 
 func TestStripGlobalNoColor(t *testing.T) {
@@ -78,7 +106,7 @@ func TestStripGlobalNoColor(t *testing.T) {
 func TestUnknownCommandNamesExpectedVerbs(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := run("in", nil, false, strings.NewReader(""), &stdout, &stderr)
-	if err == nil || !strings.Contains(err.Error(), "expected \"convert\" or \"render\"") {
-		t.Fatalf("got err=%v; expected unknown command error naming convert and render", err)
+	if err == nil || !strings.Contains(err.Error(), "expected \"convert\"") {
+		t.Fatalf("got err=%v; expected unknown command error naming valid subcommands", err)
 	}
 }

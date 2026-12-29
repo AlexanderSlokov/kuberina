@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
+- **Unified `kuberina` Go CLI with `solve`, `check`, and `version` commands**
+  ([RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md), C-2, C-3, C-5).
+  `kuberina solve` locates and invokes `kuberina-engine` (`--engine`, `KUBERINA_ENGINE`,
+  sibling binary, or `PATH`), forwards `--no-color`, and automatically runs independent
+  Go verification (`cli/internal/check`) before exiting `0`. `kuberina check` verifies
+  Phase 0 DaemonSet subtraction, 8-dimension capacity, `nodeSelector`, exhaustive memoized
+  `gpuDevices` packing, Kubernetes-semantics affinity, and `in-order`/`free` admission,
+  with optional ASD-STE100 HTML heatmap generation (`--html`). Both `kuberina --version`
+  and `kuberina-engine --version` now report `0.5.0`.
+- **Strict IR v1 conformance reader in `cli/internal/ir`** (C-2). Distinguishes omitted
+  unconstrained node capacities (`+Inf`) from explicit `0.0`, parses `arrival`, accepts
+  full IR v1 Kubernetes quantity notation (`IRMemory`, `IRThroughput`, `CPU`), and enforces
+  `KnownFields(true)` across `Infrastructure`, `Workloads`, and `Blueprint`.
+- **37-blueprint verifier parity record (`docs/references/sessions/2026-12-29-go-verifier-parity.md`)**
+  (C-4). `bin/kuberina check` matches the retired Python `inspector/inspector.py` with
+  zero differences across MSC Irina (`7da3068`, `566` soft affinity violations), all 16
+  Alibaba consolidation blueprints, and all 20 Alibaba overload blueprints while running
+  `5x` to `13x` faster with no Python dependency.
 - **Reproducible vector figure pipeline and two-column LaTeX source for White Paper v2**
   (`docs/references/paper/`, `Makefile` targets `paper-figures` and `paper-test`). Four
   publication vector figures (`.pdf` and `.svg`) build directly from the recorded v0.4.0
@@ -29,6 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stabilization.
 
 ### Changed
+- **Updated user documentation, ADR index, and White Paper to the `v0.5.0` toolchain**
+  (D-5, P-2). Updated `README.md`, `docs/tutorials/plan-your-first-cluster.md`,
+  `docs/references/ir-v1.md`, `docs/explanation/adr/README.md`, `docs/references/PAPER.md`,
+  `docs/references/paper/main.tex`, `docs/references/paper/fig_pipeline.py`, and
+  `docs/references/PAPER.pdf` for `kuberina` (`convert`, `solve`, `check`, `render`),
+  `kuberina-engine`, and `blueprint.yaml`.
+- **Modularized `engine/src/main.rs` and `engine/src/console_report.rs`** into
+  `engine/src/headroom.rs` and `engine/src/verdict.rs` so every engine source file stays
+  under 500 lines.
 - **Adopted Terraform-style terminal summaries with automatic TTY ANSI colors and
   `--no-color` (`NO_COLOR`) support across `kuberina` and `kuberina-engine`**
   (`cli/internal/termstyle/`, `engine/src/terminal_style.rs`, `engine/src/console_report.rs`).
@@ -60,10 +89,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version-specific DOI from the paper header in v3.
 
 ### Removed
+- **Python `inspector/` directory** (C-4). Independent verification and HTML heatmap
+  generation now ship natively inside `kuberina check`, removing Python and `uv` from all
+  operator workflows. `bench/alibaba/consolidation_eval.py`, `bench/alibaba/overload_eval.py`,
+  and `Makefile` now run `bin/kuberina check`, and `bench/ir_workloads.py` keeps
+  `bench/mathematical_proof.py` self-contained.
 - **Kalena interoperability milestone (`ROADMAP.md` Phase 3) and stale `Appendix C.1`
-  citations** (`ROADMAP.md`, `BACKLOG.md`, `inspector/README.md`,
-  `docs/references/ir-v1.md`, `ADR-0001`, `ADR-0002`; closes D-4). Kalena moved to a
-  different project scope and is no longer a runtime cluster resource manager.
+  citations** (`ROADMAP.md`, `BACKLOG.md`, `docs/references/ir-v1.md`, `ADR-0001`,
+  `ADR-0002`; closes D-4). Kalena moved to a different project scope and is no longer a
+  runtime cluster resource manager.
 
 ## [0.4.0] - 2026-12-02
 

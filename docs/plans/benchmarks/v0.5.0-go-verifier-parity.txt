@@ -1,0 +1,39 @@
+[MATCH] msc-irina/7da3068-full                     | hard_ok=True aff= 566 gpu=None                         | py= 0.70s go= 0.14s
+[MATCH] exp1-consolidation/seed42/load60           | hard_ok=True aff=   0 gpu=None                         | py= 1.65s go= 0.29s
+[MATCH] exp1-consolidation/seed42/load70           | hard_ok=True aff=   0 gpu=None                         | py= 1.88s go= 0.34s
+[MATCH] exp1-consolidation/seed42/load80           | hard_ok=True aff=   0 gpu=None                         | py= 1.97s go= 0.24s
+[MATCH] exp1-consolidation/seed42/load90           | hard_ok=True aff=   0 gpu=None                         | py= 2.05s go= 0.23s
+[MATCH] exp1-consolidation/seed43/load60           | hard_ok=True aff=   0 gpu=None                         | py= 1.49s go= 0.14s
+[MATCH] exp1-consolidation/seed43/load70           | hard_ok=True aff=   0 gpu=None                         | py= 1.69s go= 0.16s
+[MATCH] exp1-consolidation/seed43/load80           | hard_ok=True aff=   0 gpu=None                         | py= 1.88s go= 0.20s
+[MATCH] exp1-consolidation/seed43/load90           | hard_ok=True aff=   0 gpu=None                         | py= 2.18s go= 0.24s
+[MATCH] exp1-consolidation/seed44/load60           | hard_ok=True aff=   0 gpu=None                         | py= 1.50s go= 0.14s
+[MATCH] exp1-consolidation/seed44/load70           | hard_ok=True aff=   0 gpu=None                         | py= 1.70s go= 0.17s
+[MATCH] exp1-consolidation/seed44/load80           | hard_ok=True aff=   0 gpu=None                         | py= 1.85s go= 0.30s
+[MATCH] exp1-consolidation/seed44/load90           | hard_ok=True aff=   0 gpu=None                         | py= 2.05s go= 0.23s
+[MATCH] exp1-consolidation/seed45/load60           | hard_ok=True aff=   0 gpu=None                         | py= 1.50s go= 0.14s
+[MATCH] exp1-consolidation/seed45/load70           | hard_ok=True aff=   0 gpu=None                         | py= 1.73s go= 0.18s
+[MATCH] exp1-consolidation/seed45/load80           | hard_ok=True aff=   0 gpu=None                         | py= 1.90s go= 0.19s
+[MATCH] exp1-consolidation/seed45/load90           | hard_ok=True aff=   0 gpu=None                         | py= 2.07s go= 0.23s
+[MATCH] exp2-overload/seed42/phase1                | hard_ok=True aff=   0 gpu=6044.07 of 6212 GPUs (97.30%) | py= 3.30s go= 0.28s
+[MATCH] exp2-overload/seed42/phase1+ga             | hard_ok=True aff=   0 gpu=6164.57 of 6212 GPUs (99.24%) | py= 3.35s go= 0.25s
+[MATCH] exp2-overload/seed43/phase1                | hard_ok=True aff=   0 gpu=6054.08 of 6212 GPUs (97.46%) | py= 3.23s go= 0.25s
+[MATCH] exp2-overload/seed43/phase1+ga             | hard_ok=True aff=   0 gpu=6168.90 of 6212 GPUs (99.31%) | py= 3.24s go= 0.25s
+[MATCH] exp2-overload/seed44/phase1                | hard_ok=True aff=   0 gpu=6041.07 of 6212 GPUs (97.25%) | py= 3.36s go= 0.31s
+[MATCH] exp2-overload/seed44/phase1+ga             | hard_ok=True aff=   0 gpu=6162.90 of 6212 GPUs (99.21%) | py= 3.35s go= 0.27s
+[MATCH] exp2-overload/seed45/phase1                | hard_ok=True aff=   0 gpu=6056.40 of 6212 GPUs (97.50%) | py= 3.31s go= 0.29s
+[MATCH] exp2-overload/seed45/phase1+ga             | hard_ok=True aff=   0 gpu=6168.75 of 6212 GPUs (99.30%) | py= 3.51s go= 0.32s
+[MATCH] exp2-overload/seed46/phase1                | hard_ok=True aff=   0 gpu=6054.62 of 6212 GPUs (97.47%) | py= 3.49s go= 0.30s
+[MATCH] exp2-overload/seed46/phase1+ga             | hard_ok=True aff=   0 gpu=6168.49 of 6212 GPUs (99.30%) | py= 3.67s go= 0.31s
+[MATCH] exp2-overload/seed47/phase1                | hard_ok=True aff=   0 gpu=6041.79 of 6212 GPUs (97.26%) | py= 3.49s go= 0.32s
+[MATCH] exp2-overload/seed47/phase1+ga             | hard_ok=True aff=   0 gpu=6162.87 of 6212 GPUs (99.21%) | py= 3.46s go= 0.26s
+[MATCH] exp2-overload/seed48/phase1                | hard_ok=True aff=   0 gpu=6051.04 of 6212 GPUs (97.41%) | py= 3.25s go= 0.26s
+[MATCH] exp2-overload/seed48/phase1+ga             | hard_ok=True aff=   0 gpu=6169.03 of 6212 GPUs (99.31%) | py= 3.35s go= 0.26s
+[MATCH] exp2-overload/seed49/phase1                | hard_ok=True aff=   0 gpu=6058.56 of 6212 GPUs (97.53%) | py= 3.29s go= 0.25s
+[MATCH] exp2-overload/seed49/phase1+ga             | hard_ok=True aff=   0 gpu=6167.10 of 6212 GPUs (99.28%) | py= 3.44s go= 0.31s
+[MATCH] exp2-overload/seed50/phase1                | hard_ok=True aff=   0 gpu=6064.79 of 6212 GPUs (97.63%) | py= 3.39s go= 0.33s
+[MATCH] exp2-overload/seed50/phase1+ga             | hard_ok=True aff=   0 gpu=6169.42 of 6212 GPUs (99.31%) | py= 3.45s go= 0.26s
+[MATCH] exp2-overload/seed51/phase1                | hard_ok=True aff=   0 gpu=6057.14 of 6212 GPUs (97.51%) | py= 3.45s go= 0.25s
+[MATCH] exp2-overload/seed51/phase1+ga             | hard_ok=True aff=   0 gpu=6170.02 of 6212 GPUs (99.32%) | py= 3.33s go= 0.26s
+
+Total checked: 37/37 | Parity result: PASS (0 differences)

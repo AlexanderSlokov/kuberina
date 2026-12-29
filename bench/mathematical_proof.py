@@ -32,9 +32,8 @@ except ImportError:
     print("Error: PyYAML required. Run: uv pip install pyyaml")
     sys.exit(1)
 
-# WHY share the inspector's IR reader: both scripts check the solver from outside,
-# and two private copies of the IR rules had already drifted apart (#26).
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "inspector"))
+# Read Kuberina IR v1 blocks with the local benchmark reader (moved from inspector/ in v0.5.0).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ir_workloads import flatten_resources, unroll_workloads  # noqa: E402
 
 

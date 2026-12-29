@@ -209,37 +209,29 @@ def outcomes_for_prefix(
     return results
 
 
-def assert_clean_inspection(inspector_stdout: str, require_all_assigned: bool) -> None:
-    """Raise `RuntimeError` if `inspector.py` reported any constraint or placement problem.
+def assert_clean_inspection(check_stdout: str, require_all_assigned: bool) -> None:
+    """Raise `RuntimeError` if `kuberina check` reported any hard violation.
 
     Example:
         >>> assert_clean_inspection(
-        ...     "Selector Violations: 0\\nCapacity Overflow (CPU): 0.00\\nGPU Device Violations: 0\\n"
-        ...     "Unassigned Pods: 0\\nAffinity Violations: 0\\nPlacement Problems: 0\\n", True)
+        ...     "Kuberina checked the blueprint:\\n  + 10 Pods placed on 2 of 2 nodes.\\n"
+        ...     "Check passed: 0 hard constraint violations.\\n", True)
     """
-    required = [
-        "Selector Violations: 0",
-        "GPU Device Violations: 0",
-        "Affinity Violations: 0",
-        "Placement Problems: 0",
-    ]
-    if require_all_assigned:
-        required.append("Unassigned Pods: 0")
-    missing = [marker for marker in required if marker not in inspector_stdout]
-    bad_cap = [
-        ln for ln in inspector_stdout.splitlines()
-        if ln.startswith("Capacity Overflow") and not ln.endswith(": 0.00")
-    ]
-    if missing or bad_cap:
+    if "Check passed: 0 hard constraint violations." not in check_stdout:
         raise RuntimeError(
-            f"inspector reported violations: missing={missing!r}, overflows={bad_cap!r}; "
-            "expected all zero"
+            f"kuberina check reported violations: {check_stdout[-300:]!r}; "
+            "expected 'Check passed: 0 hard constraint violations.'"
+        )
+    if require_all_assigned and "0 unplaced" not in check_stdout and "unplaced" in check_stdout:
+        raise RuntimeError(
+            f"kuberina check reported unplaced Pods when require_all_assigned=True: "
+            f"{check_stdout[-300:]!r}"
         )
 
 
 def _solve_and_inspect(
     solver: Path,
-    inspector: Path,
+    kuberina_bin: Path,
     infra: Path,
     workloads: Path,
     run_dir: Path,
@@ -262,22 +254,27 @@ def _solve_and_inspect(
     wall = round(time.perf_counter() - t0, 3)
     (run_dir / "console.txt").write_text(res.stdout, encoding="utf-8")
     (run_dir / "stderr.txt").write_text(res.stderr, encoding="utf-8")
-    _run_inspector_check(inspector, infra, workloads, solution, run_dir)
+    _run_kuberina_check(kuberina_bin, infra, workloads, solution, run_dir)
     return solution, wall
 
 
-def _run_inspector_check(
-    inspector: Path, infra: Path, workloads: Path, solution: Path, run_dir: Path
+def _run_kuberina_check(
+    kuberina_bin: Path, infra: Path, workloads: Path, solution: Path, run_dir: Path
 ) -> None:
     cmd = [
-        sys.executable, str(inspector), "--infra", str(infra),
-        "--workloads", str(workloads), "--solution", str(solution),
-        "--output", str(run_dir / "dashboard.html"),
+        str(kuberina_bin),
+        "check",
+        "--no-color",
+        "--infra",
+        str(infra),
+        "--workloads",
+        str(workloads),
+        "--blueprint",
+        str(solution),
     ]
-    insp = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    (run_dir / "inspector.txt").write_text(insp.stdout, encoding="utf-8")
-    (run_dir / "dashboard.html").unlink(missing_ok=True)
-    assert_clean_inspection(insp.stdout, require_all_assigned=True)
+    chk = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    (run_dir / "check.txt").write_text(chk.stdout, encoding="utf-8")
+    assert_clean_inspection(chk.stdout, require_all_assigned=True)
 
 
 def _compress_and_remove(path: Path) -> None:
@@ -306,13 +303,13 @@ def _solve_cell_configs(
     args: argparse.Namespace, workloads: Path, cell_dir: Path
 ) -> tuple[dict[str, Path], dict[str, float]]:
     sol_p1, wall_p1 = _solve_and_inspect(
-        args.solver, args.inspector, args.infra, workloads, cell_dir / "phase1", ("--no-ga",)
+        args.solver, args.kuberina, args.infra, workloads, cell_dir / "phase1", ("--no-ga",)
     )
     bps: dict[str, Path] = {"kuberina_phase1": sol_p1}
     walls: dict[str, float] = {"kuberina_phase1": wall_p1}
     if args.with_ga:
         sol_ga, wall_ga = _solve_and_inspect(
-            args.solver, args.inspector, args.infra, workloads, cell_dir / "phase1+ga", ()
+            args.solver, args.kuberina, args.infra, workloads, cell_dir / "phase1+ga", ()
         )
         bps["kuberina_phase1_ga"] = sol_ga
         walls["kuberina_phase1_ga"] = wall_ga
@@ -330,7 +327,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     args.infra = args.infra.resolve()
     args.solver = args.solver.resolve()
-    args.inspector = args.inspector.resolve()
+    args.kuberina = args.kuberina.resolve()
     loads = [int(part) for part in args.loads.split(",")]
     cells = [_run_load_cell(args, load) for load in loads]
     payload = {"seed_dir": args.sequence.parent.name, "cells": cells}
@@ -345,7 +342,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--sequence", type=Path, required=True)
     parser.add_argument("--pods", type=Path, required=True)
     parser.add_argument("--solver", type=Path, required=True)
-    parser.add_argument("--inspector", type=Path, required=True)
+    parser.add_argument("--kuberina", type=Path, required=True, help="path to bin/kuberina")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--loads", default="60,70,80,90")
     parser.add_argument("--with-ga", action="store_true")

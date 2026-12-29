@@ -13,6 +13,7 @@ in `docs/references/`, and how to use them in `docs/how-to/`.
 |---|---|---|
 | [0001](0001-go-component-is-a-cli.md) | The Go component is a CLI, not an operator | Accepted |
 | [0002](0002-kuberina-ir-v1-stability-contract.md) | Kuberina IR v1 stability contract | Accepted |
+| [0003](0003-ga-must-beat-the-walk.md) | The genetic algorithm stays only if it beats the in-order walk | Accepted (amended 2026-11-28) |
 
 ## Format
 

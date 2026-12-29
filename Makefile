@@ -3,7 +3,6 @@
 # Component target prefixes:
 #   cli-*        Unified user-facing Go CLI (cli/)
 #   engine-*     Rust optimization engine (engine/)
-#   inspector-*  Independent constraint validator + heatmap (inspector/)
 #   bench-*      Testdata generation and formal proofs (bench/)
 #   research-*   Python reference implementation of the 3-phase pipeline (research/)
 
@@ -19,18 +18,19 @@ cli-test:
 cli-lint:
 	test -z "$$(gofmt -l cli)" && go vet ./cli/...
 
-# End-to-end: manifests -> IR -> blueprint -> rendered manifests.
+# End-to-end: manifests -> IR -> solve (+ automatic check) -> rendered manifests.
 cli-demo: cli-build engine-build
 	./bin/kuberina convert \
 		--out-infra /tmp/kuberina-demo-infra.yaml \
 		--out-workloads /tmp/kuberina-demo-workloads.yaml \
 		cli/testdata/manifests
-	cd engine && cargo run --release -- \
+	./bin/kuberina solve \
+		--engine engine/target/debug/kuberina-engine \
 		--infra /tmp/kuberina-demo-infra.yaml \
 		--workloads /tmp/kuberina-demo-workloads.yaml \
-		--out blueprint.yaml
+		--out /tmp/kuberina-demo-blueprint.yaml
 	./bin/kuberina render \
-		--blueprint engine/blueprint.yaml \
+		--blueprint /tmp/kuberina-demo-blueprint.yaml \
 		--out /tmp/kuberina-demo-planned \
 		cli/testdata/manifests
 
@@ -67,19 +67,12 @@ engine-irina-headroom-20:
 	--workloads testdata/irina_workloads.yaml \
 	--headroom 20
 
-# --- Inspector (independent validator) -------------------------------------
-
-# Re-reads infra/workloads/blueprint from scratch and re-checks every constraint.
-# Shares no code with the engine — that independence is the point.
-inspector-test:
-	cd inspector && uv run --with pyyaml --with pytest pytest -q --doctest-modules ir_workloads.py affinity_check.py gpu_device_check.py admission_check.py tests
-
-inspector-run:
-	uv run --with pyyaml python inspector/inspector.py \
+cli-check-irina: cli-build
+	./bin/kuberina check \
 		--infra engine/testdata/irina_infra.yaml \
 		--workloads engine/testdata/irina_workloads.yaml \
-		--solution engine/blueprint.yaml \
-		--output kuberina_dashboard.html
+		--blueprint engine/blueprint.yaml \
+		--html kuberina_dashboard.html
 
 # --- Benchmarks ------------------------------------------------------------
 
@@ -92,7 +85,7 @@ bench-build:
 
 bench-test:
 	go test ./bench/alibaba/...
-	cd bench && uv run --with pyyaml --with pytest pytest -q --doctest-modules gen_irina_testdata.py alibaba tests
+	cd bench && uv run --with pyyaml --with pytest pytest -q --doctest-modules gen_irina_testdata.py ir_workloads.py alibaba tests
 
 bench-proof:
 	uv run --with pyyaml python bench/mathematical_proof.py
@@ -139,7 +132,7 @@ research-generate-testdata:
 # --- Pipelines -------------------------------------------------------------
 
 # Every test suite in the repository, one command (AGENTS.md, Tests).
-test: cli-test engine-test inspector-test bench-test paper-test
+test: cli-test engine-test bench-test paper-test
 
 paper-figures:
 	uv run --with matplotlib python docs/references/paper/build_figures.py
@@ -147,7 +140,7 @@ paper-figures:
 paper-test:
 	uv run --with matplotlib --with pytest pytest -q docs/references/paper/test_paper_figures.py
 
-full-pipeline: ## Generate testdata -> solve -> inspect -> prove
+full-pipeline: cli-build ## Generate testdata -> solve -> check -> prove
 	@echo "=> Generating 8D testdata..."
 	cd research && uv run python ../bench/gen_irina_testdata.py
 	@echo "=> Running engine on generated testdata..."
@@ -156,17 +149,18 @@ full-pipeline: ## Generate testdata -> solve -> inspect -> prove
 		--workloads ../research/testdata/irina_workloads.yaml \
 		--out blueprint.yaml \
 		--headroom 20
-	@echo "=> Running inspector heatmap & validation..."
-	uv run --with pyyaml python inspector/inspector.py \
+	@echo "=> Running independent Go check and heatmap..."
+	./bin/kuberina check \
 		--infra research/testdata/irina_infra.yaml \
 		--workloads research/testdata/irina_workloads.yaml \
-		--solution engine/blueprint.yaml
+		--blueprint engine/blueprint.yaml \
+		--html kuberina_dashboard.html
 	@echo "=> Running formal mathematical proof..."
-	uv run --with pyyaml python bench/mathematical_proof.py
+	uv run --with pyyaml python bench/mathematical_proof.py --headroom 20
 	@echo "=> Pipeline complete."
 
-.PHONY: cli-build cli-test cli-lint cli-demo \
+.PHONY: cli-build cli-test cli-lint cli-demo cli-check-irina \
 	engine-build engine-test engine-clippy engine-lint engine-fmt \
 	engine-homelab engine-irina engine-irina-headroom-20 \
-	inspector-test inspector-run bench-build bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
+	bench-build bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
 	paper-figures paper-test research-homelab research-irina research-generate-testdata full-pipeline test

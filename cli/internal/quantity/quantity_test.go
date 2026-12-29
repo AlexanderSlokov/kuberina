@@ -52,6 +52,43 @@ func TestThroughputToMBps(t *testing.T) {
 	}
 }
 
+func TestIRMemoryKeepsBareNumbersInGiB(t *testing.T) {
+	cases := map[string]float64{
+		"256":   256,
+		"0.5":   0.5,
+		"512Mi": 0.5,
+		"2Gi":   2,
+		"2Ti":   2048,
+	}
+	for in, want := range cases {
+		got, err := IRMemory(in)
+		if err != nil {
+			t.Fatalf("IRMemory(%q): %v", in, err)
+		}
+		if math.Abs(got-want) > 1e-9 {
+			t.Errorf("IRMemory(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestIRThroughputKeepsBareNumbersInMBps(t *testing.T) {
+	cases := map[string]float64{
+		"500":   500,
+		"1000k": 1,
+		"500M":  500,
+		"5G":    5000,
+	}
+	for in, want := range cases {
+		got, err := IRThroughput(in)
+		if err != nil {
+			t.Fatalf("IRThroughput(%q): %v", in, err)
+		}
+		if math.Abs(got-want) > 1e-9 {
+			t.Errorf("IRThroughput(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestRejectsGarbageAndNamesTheValue(t *testing.T) {
 	if _, err := CPU("banana"); err == nil {
 		t.Fatal("expected an error for a non-numeric CPU quantity")
