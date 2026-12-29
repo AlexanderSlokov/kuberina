@@ -1,4 +1,10 @@
-# Kuberina
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/naughtian-kuberina-lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/naughtian-kuberina-lockup-light.svg" />
+    <img alt="Naughtian Kuberina" src="docs/assets/brand/naughtian-kuberina-lockup-light.svg" height="58" />
+  </picture>
+</p>
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21582491.svg)](https://doi.org/10.5281/zenodo.21582491)
 

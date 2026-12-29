@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Kuberina">
+  <g id="kuberina-mark">
+    <polygon id="k-spine-top" points="12.00,11.94 25.50,4.15 25.50,24.65 12.00,32.44" fill="#0284C7" />
+    <polygon id="k-spine-bottom" points="12.00,35.64 25.50,27.85 25.50,59.85 12.00,52.06" fill="#0F2942" />
+    <polygon id="k-upper-arm" points="28.70,17.60 52.00,4.15 52.00,16.95 28.70,30.40" fill="#38BDF8" />
+    <polygon id="k-lower-leg" points="28.70,33.60 52.00,47.05 52.00,59.85 28.70,46.40" fill="#0284C7" />
+  </g>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 242 64" width="242" height="64" role="img" aria-label="Kuberina">
+  <g id="kuberina-mark" transform="translate(-4, 4) scale(0.875)">
+    <polygon id="k-spine-top" points="12.00,11.94 25.50,4.15 25.50,24.65 12.00,32.44" fill="#0F172A" />
+    <polygon id="k-spine-bottom" points="12.00,35.64 25.50,27.85 25.50,59.85 12.00,52.06" fill="#0F172A" />
+    <polygon id="k-upper-arm" points="28.70,17.60 52.00,4.15 52.00,16.95 28.70,30.40" fill="#0F172A" />
+    <polygon id="k-lower-leg" points="28.70,33.60 52.00,47.05 52.00,59.85 28.70,46.40" fill="#0F172A" />
+  </g>
+  <g id="wordmark" font-family="'Space Grotesk', 'Inter', 'Ubuntu Sans', 'DejaVu Sans', system-ui, -apple-system, sans-serif">
+    <text x="57" y="44" font-size="34" font-weight="700" letter-spacing="-0.8" fill="#0F172A">Kuberina</text>
+  </g>
+</svg>
