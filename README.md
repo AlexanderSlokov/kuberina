@@ -47,42 +47,43 @@ cluster does not change until you apply the plan.
   that each Pod fits on real devices. It also checks the GPU total of the node. For
   example, a Pod that needs half of a GPU does not fit on a node with eight GPUs that are
   each 60% used.
-- **Admission for benchmarks.** With `--admission in-order` or `--admission free`, the
-  solver can leave Pods unplaced when they ask for more than the cluster can hold. It
-  lists these Pods under `unplaced:` in the blueprint. This mode is for comparisons with
-  scheduler traces. The `kuberina-forge out` command does not accept a partial plan.
-  The `--no-ga` flag stops the solver after its first placement, and the genetic
-  algorithm does not run. The `--no-repair` flag makes the in-order walk place each Pod
-  by best fit only, and it moves no Pod that it admitted before. An online scheduler
-  uses the same rule.
-- **A blueprint that your team can examine.** A _blueprint_ is the YAML file that gives
-  the node of each Pod.
-- **Manifest output.** The `kuberina-forge out` command writes your manifests again with
-  a required `nodeAffinity`. This `nodeAffinity` keeps each workload on its planned
-  nodes.
-- **Independent validation.** The inspector checks the capacity, the GPU devices, the
-  node selectors, the affinity rules, and the admission rules of a blueprint. It uses its
-  own code. It also shows a heatmap of node utilization.
+- **Admission for benchmarks.** With `--admission in-order` or `--admission free`,
+  `kuberina solve` (and `kuberina-engine`) can leave Pods unplaced when demand exceeds
+  cluster capacity. It lists these Pods under `unplaced:` in `blueprint.yaml`. This mode
+  is for comparisons with scheduler traces. The `kuberina render` command does not accept
+  a partial blueprint. The `--no-ga` flag stops the engine after its first placement, and
+  the genetic algorithm does not run. The `--no-repair` flag makes the in-order walk
+  place each Pod by best fit only, and it moves no Pod that it admitted before.
+- **A blueprint that your team can examine.** A _blueprint_ is the YAML file
+  (`blueprint.yaml`) that gives the node of each Pod.
+- **Independent verification and heatmap reports.** `kuberina check` checks capacity,
+  GPU devices, node selectors, affinity rules, and admission rules with Go code that
+  shares no code with the Rust engine. `kuberina solve` runs this check automatically.
+  Pass `--html <file>` to write an interactive utilization heatmap.
+- **Manifest output.** The `kuberina render` command writes your manifests again with a
+  required `nodeAffinity`. This `nodeAffinity` keeps each workload on its planned nodes.
 
 ## How Kuberina works
 
-Kuberina runs in three steps. Each step reads files and writes files. No step connects to
-your cluster.
+Kuberina runs in three steps through one user-facing CLI (`kuberina`). Each step reads
+files and writes files. No step connects to your cluster.
 
-1. The `kuberina-forge in` command converts Kubernetes manifests and node definitions
-   into _Kuberina IR_ (intermediate representation). Kuberina IR is two YAML files: one
-   for the nodes and one for the workloads. [Kuberina IR v1](docs/references/ir-v1.md)
-   gives the format.
-1. The `kuberina-solver plan` command calculates the placement in three phases:
+1. `kuberina convert` converts Kubernetes manifests and node definitions into
+   _Kuberina IR_ (intermediate representation). Kuberina IR is two YAML files: one for
+   the nodes and one for the workloads. [Kuberina IR v1](docs/references/ir-v1.md) gives
+   the format.
+1. `kuberina solve` invokes `kuberina-engine` to calculate the placement in three phases:
     1. Phase 0 subtracts the DaemonSet overhead.
-    1. Phase 1 makes a first placement with first-fit decreasing (FFD). FFD places the
-       largest Pods first.
+    1. Phase 1 makes a first placement with first-fit decreasing (FFD) or device-aware
+       best-fit decreasing (BFD).
     1. Phase 2 improves that placement with a _genetic algorithm_ (GA). The GA keeps a
        population of candidate plans. It combines and changes the best plans. It repairs
        each plan that breaks a hard constraint.
 
-   The solver writes the blueprint to `kuberina_solution.yaml` in the current directory.
-1. The `kuberina-forge out` command applies the blueprint to your original manifests.
+   The engine writes the blueprint to `blueprint.yaml` (or the `--out` path), and
+   `kuberina solve` immediately runs the independent Go verifier (`kuberina check`) on
+   the output before exiting.
+1. `kuberina render` applies the approved blueprint to your original manifests.
 
 ## Before you begin
 
@@ -90,19 +91,18 @@ Install the tools for the components that you use:
 
 | Tool | Necessary for |
 |---|---|
-| Rust toolchain | `solver-*` targets |
-| Go 1.26 or later | `forge-*` targets |
-| [uv](https://docs.astral.sh/uv/) | `inspector-*`, `bench-*`, and `research-*` targets |
+| Go 1.26 or later | `cli-*` targets (`kuberina`) |
+| Rust toolchain | `engine-*` targets (`kuberina-engine`) |
+| [uv](https://docs.astral.sh/uv/) | `bench-*`, `paper-*`, and `research-*` targets only |
 
-The `inspector-*` and `bench-*` targets install PyYAML when they run, through
-`uv run --with pyyaml`. The `research-*` targets use the locked environment in
-`research/pyproject.toml`. The `full-pipeline` target needs Rust and uv.
+Operators who convert, solve, check, and render manifests need only Go and Rust. Python
+and `uv` are only for benchmark and research scripts.
 
 Build the two binaries:
 
 ```shell
-make forge-build     # needs Go; writes bin/kuberina-forge
-make solver-build    # needs Rust; writes solver/target/debug/kuberina-solver
+make cli-build       # needs Go; writes bin/kuberina
+make engine-build    # needs Rust; writes engine/target/debug/kuberina-engine
 ```
 
 ## Plan a deployment
@@ -111,75 +111,97 @@ make solver-build    # needs Rust; writes solver/target/debug/kuberina-solver
 
     ```shell
     kubectl get nodes -o yaml > nodes.yaml
-    kuberina-forge in --out-infra infra.yaml --out-workloads workloads.yaml \
+    kuberina convert --out-infra infra.yaml --out-workloads workloads.yaml \
         ./k8s nodes.yaml
     ```
 
-    Put the flags before the sources. The `kuberina-forge` tool stops at the first source
-    argument and does not read flags after it.
+    Put the flags before the sources. The `kuberina` CLI stops reading flags at the first
+    source argument.
 
     If you render manifests with Helm or Kustomize, send the rendered output to
-    `kuberina-forge in` through a pipe. Use `-` as the source:
+    `kuberina convert` through a pipe. Use `-` as the source:
 
     ```shell
-    helm template ./chart | kuberina-forge in --out-workloads workloads.yaml -
+    helm template ./chart | kuberina convert --out-workloads workloads.yaml -
     ```
 
-1. Calculate a plan:
+1. Calculate and verify a blueprint:
 
     ```shell
-    kuberina-solver plan --infra infra.yaml --workloads workloads.yaml
+    kuberina solve --infra infra.yaml --workloads workloads.yaml --out blueprint.yaml
     ```
+
+    `kuberina solve` locates `kuberina-engine` from `--engine`, `KUBERINA_ENGINE`, the
+    directory of `kuberina`, or `PATH`, runs the optimizer, and checks the blueprint
+    automatically. Both `kuberina` and `kuberina-engine` disable ANSI colors automatically
+    when piped or when `--no-color` or `NO_COLOR` is set.
 
     The output ends with lines similar to this:
 
     ```console
-      (Full stowage plan exported to kuberina_solution.yaml)
-      ✅ FEASIBLE — every hard constraint holds.
+    Blueprint: 3 Pods placed, 1 of 3 nodes used, 2 empty.
+
+    ─────────────────────────────────────────────────────────────────────────────
+
+    Saved the blueprint to: blueprint.yaml
+
+    Kuberina checked the blueprint:
+      + 3 Pods placed on 1 of 3 nodes.
+
+    ─────────────────────────────────────────────────────────────────────────────
+
+    Check passed: 0 hard constraint violations.
     ```
 
-    The solver gives one of three verdicts:
+    The solver gives one of three exit codes:
 
-    - FEASIBLE: the plan obeys all hard constraints.
-    - RESERVE NOT MET: the plan fits, but it uses some of the capacity that `--headroom`
-      keeps free.
-    - INFEASIBLE — DO NOT APPLY: the cluster cannot hold the workloads as declared. The
-      lines after the verdict list each resource that overflows.
+    - `0` (feasible): the plan obeys all hard constraints and passes independent checks.
+    - `2` (reserve not met): the plan fits real node capacity, but uses some capacity that
+      `--headroom` keeps free.
+    - `1` (infeasible or check failed): the cluster cannot hold the workloads as declared,
+      or the independent check detected a hard violation.
 
-1. Examine `kuberina_solution.yaml` with your team. To change the plan, edit `infra.yaml`
-   or `workloads.yaml`. Then run the solver again.
+1. Examine `blueprint.yaml` with your team. To generate an interactive node utilization
+   heatmap at any time, run:
+
+    ```shell
+    kuberina check --infra infra.yaml --workloads workloads.yaml \
+        --blueprint blueprint.yaml --html kuberina_dashboard.html
+    ```
+
+    To change the plan, edit `infra.yaml` or `workloads.yaml`, then run `kuberina solve`
+    again.
 
 1. Apply the approved blueprint to your manifests. Then deploy the result:
 
     ```shell
-    kuberina-forge out --blueprint kuberina_solution.yaml --out ./planned ./k8s
+    kuberina render --blueprint blueprint.yaml --out ./planned ./k8s
     kubectl apply -f ./planned
     ```
 
     The output manifests are the same as your input manifests, with one addition: a
-    required `nodeAffinity` on each workload. The `kuberina-forge out` command does not
-    accept a blueprint that the solver marked infeasible. It also does not accept a
+    required `nodeAffinity` on each workload. The `kuberina render` command does not
+    accept a blueprint that the engine marked infeasible. It also does not accept a
     blueprint that leaves Pods unplaced.
 
 ## Run the benchmark
 
 The repository includes *MSC Irina*, a generated cluster of 620 nodes and 2,714 Pods.
 
-To plan the benchmark and see the result, run these commands:
+To plan the benchmark and verify the result with an HTML heatmap, run these commands:
 
 ```shell
-make solver-irina     # needs Rust
-make inspector-run    # needs uv
+make engine-irina      # needs Rust; writes engine/blueprint.yaml
+make cli-check-irina   # needs Go; writes kuberina_dashboard.html
 ```
 
-The `make inspector-run` command writes `kuberina_dashboard.html`. Open it in a browser
-to see the utilization heatmap.
+Open `kuberina_dashboard.html` in a browser to examine the utilization heatmap.
 
-At commit `096177e`, one plan of this cluster took 865 seconds. It used 540 of the 620
-nodes. It did not satisfy 964 of its soft affinity and anti-affinity rules. The session
-record
-[2026-11-01-irina-with-affinity](docs/references/sessions/2026-11-01-irina-with-affinity.md)
-gives the commands and the full results.
+At commit `7da3068`, one full-packing plan of this cluster used 527 of the 620 nodes and
+left 566 soft affinity rules unmet, with zero hard violations. The session records
+[2026-11-08-ga-moves-within-capacity](docs/references/sessions/2026-11-08-ga-moves-within-capacity.md)
+and [2026-12-29-go-verifier-parity](docs/references/sessions/2026-12-29-go-verifier-parity.md)
+give the commands and full results.
 
 ## What Kuberina is not
 
@@ -189,8 +211,8 @@ Kuberina:
   of the `nodeAffinity` that Kuberina adds.
 - Does not connect to a running cluster. It does not monitor or change a running cluster.
 - Does not scale workloads.
-- Does not plan again automatically when usage changes. To update a plan, run the solver
-  again.
+- Does not plan again automatically when usage changes. To update a plan, run
+  `kuberina solve` again.
 
 ## Documentation
 
@@ -207,11 +229,10 @@ Kuberina:
 
 | Path | Component | Language | Description |
 |---|---|---|---|
-| `forge/` | `kuberina-forge` | Go | Converts manifests to Kuberina IR (`in`). Applies a blueprint to manifests as node affinity (`out`). Runs as a CLI. See [ADR-0001](docs/explanation/adr/0001-go-component-is-a-cli.md). |
-| `solver/` | `kuberina-solver` | Rust | The optimization engine: FFD warm start, genetic algorithm, and constraint repair in an 8-dimensional model. |
-| `inspector/` | Inspector | Python | Constraint validator and heatmap dashboard. It shares no code with the solver. Thus, its result is an independent check. |
-| `bench/` | Benchmarks | Python | Generates the MSC Irina test data. Runs the feasibility, quality, and significance proofs. |
-| `research/` | Reference implementation | Python | The first implementation of the three-phase pipeline. It validated the model before the Rust port. |
+| `cli/` | `kuberina` | Go | Single user-facing CLI: `convert`, `solve`, `check` (with optional HTML heatmap), and `render`. Shares zero optimization code with `engine/`. See [ADR-0001](docs/explanation/adr/0001-go-component-is-a-cli.md) and [RFC-0002](docs/explanation/rfc/0002-unified-go-cli-and-ste-names.md). |
+| `engine/` | `kuberina-engine` | Rust | Pure IR v1 optimization engine: Phase 0 DaemonSet subtraction, FFD/BFD warm start, genetic algorithm, and constraint repair in an 8-dimensional model. |
+| `bench/` | Benchmarks | Python + Go | Generates the MSC Irina test data, converts Alibaba GPU traces (`alibaba-tune-sequence`), and runs feasibility, quality, and significance proofs. |
+| `research/` | Reference implementation | Python | Historical pre-v1 prototype of the three-phase pipeline that validated the model before the Rust port. |
 
 ## Licensing roadmap
 

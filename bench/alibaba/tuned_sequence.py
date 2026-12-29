@@ -32,7 +32,7 @@ def generate_tuned_records(
     """
     if not binary.is_file():
         raise FileNotFoundError(
-            f"missing binary {binary}; expected `make forge-build` output"
+            f"missing binary {binary}; expected `make bench-build` output"
         )
     stdout = _invoke_binary(binary, nodes_csv, pods_csv, seed)
     return parse_tuned_csv(stdout)

@@ -111,7 +111,9 @@ def parse_overload_metrics(
         "pods_unplaced": len(unp),  # type: ignore[arg-type]
         "active_nodes": int(meta.get("activeNodes", 0)),  # type: ignore[union-attr]
         "seed_fitness": _find_float(r"seed fitness = ([\d.]+)", stderr_txt),
-        "final_fitness": _find_float(r"(?:Final )?Fitness(?:\s+Score)?:\s*([\d.]+)", console_txt),
+        "final_fitness": _find_float(
+            r"(?:Final )?Fitness(?:\s+Score)?:\s*([\d.]+)", f"{console_txt}\n{stderr_txt}"
+        ),
         "ga_summary": _find_ga_line(stderr_txt),
     }
 
@@ -135,7 +137,7 @@ def _find_float(pattern: str, text: str) -> float | None:
 
 def _run_overload_config(
     solver: Path,
-    inspector: Path,
+    kuberina_bin: Path,
     infra: Path,
     workloads: Path,
     run_dir: Path,
@@ -144,20 +146,21 @@ def _run_overload_config(
     run_dir.mkdir(parents=True, exist_ok=True)
     sys.stderr.write(f"[overload_eval] running {run_dir.parent.name}/{run_dir.name}\n")
     sys.stderr.flush()
+    sol_path = run_dir / "blueprint.yaml"
     cmd = [
-        str(solver), "plan", "--infra", str(infra), "--workloads", str(workloads),
-        "--admission", "free", *extra_flags,
+        str(solver), "--infra", str(infra), "--workloads", str(workloads),
+        "--out", str(sol_path), "--admission", "free", *extra_flags,
     ]
     t0 = time.perf_counter()
     res = subprocess.run(cmd, cwd=run_dir, capture_output=True, text=True, check=True)
     wall = round(time.perf_counter() - t0, 3)
     (run_dir / "console.txt").write_text(res.stdout, encoding="utf-8")
     (run_dir / "stderr.txt").write_text(res.stderr, encoding="utf-8")
-    return _inspect_and_pack(inspector, infra, workloads, run_dir, res.stdout, res.stderr, wall)
+    return _check_and_pack(kuberina_bin, infra, workloads, run_dir, res.stdout, res.stderr, wall)
 
 
-def _inspect_and_pack(
-    inspector: Path,
+def _check_and_pack(
+    kuberina_bin: Path,
     infra: Path,
     workloads: Path,
     run_dir: Path,
@@ -165,18 +168,16 @@ def _inspect_and_pack(
     stderr: str,
     wall: float,
 ) -> dict[str, object]:
-    sol_path = run_dir / "kuberina_solution.yaml"
+    sol_path = run_dir / "blueprint.yaml"
     cmd = [
-        sys.executable, str(inspector), "--infra", str(infra),
-        "--workloads", str(workloads), "--solution", str(sol_path),
-        "--output", str(run_dir / "dashboard.html"),
+        str(kuberina_bin), "check", "--no-color", "--infra", str(infra),
+        "--workloads", str(workloads), "--blueprint", str(sol_path),
     ]
-    insp = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    (run_dir / "inspector.txt").write_text(insp.stdout, encoding="utf-8")
-    (run_dir / "dashboard.html").unlink(missing_ok=True)
-    assert_clean_inspection(insp.stdout, require_all_assigned=False)
+    chk = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    (run_dir / "check.txt").write_text(chk.stdout, encoding="utf-8")
+    assert_clean_inspection(chk.stdout, require_all_assigned=False)
     bp = read_yaml_document(sol_path)
-    metrics = parse_overload_metrics(stdout, stderr, insp.stdout, bp)
+    metrics = parse_overload_metrics(stdout, stderr, chk.stdout, bp)
     metrics["wall_seconds"] = wall
     _gzip_file(sol_path)
     return metrics
@@ -199,10 +200,10 @@ def _run_seed(
     workloads = (args.ir_root / f"seed{seed}" / "workloads.yaml").resolve()
     seed_out = args.out / f"seed{seed}"
     p1 = _run_overload_config(
-        args.solver, args.inspector, infra, workloads, seed_out / "phase1", ("--no-ga",)
+        args.solver, args.kuberina, infra, workloads, seed_out / "phase1", ("--no-ga",)
     )
     ga = _run_overload_config(
-        args.solver, args.inspector, infra, workloads, seed_out / "phase1+ga", ()
+        args.solver, args.kuberina, infra, workloads, seed_out / "phase1+ga", ()
     )
     record = {"seed": seed, "fgd_online_pct": fgd_scores[seed], "phase1": p1, "phase1_ga": ga}
     metrics_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -239,7 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     args.solver = args.solver.resolve()
-    args.inspector = args.inspector.resolve()
+    args.kuberina = args.kuberina.resolve()
     fgd_scores = read_published_fgd_130(args.discrete_csv)
     cal = _run_seed(args.calibration_seed, args, fgd_scores) if args.calibration_seed else None
     test_seeds = [int(s) for s in args.test_seeds.split(",") if s.strip()]
@@ -257,7 +258,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--ir-root", type=Path, required=True)
     parser.add_argument("--discrete-csv", type=Path, required=True)
     parser.add_argument("--solver", type=Path, required=True)
-    parser.add_argument("--inspector", type=Path, required=True)
+    parser.add_argument("--kuberina", type=Path, required=True, help="path to bin/kuberina")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--calibration-seed", type=int, default=42)
     parser.add_argument("--test-seeds", default="43,44,45,46,47,48,49,50,51")

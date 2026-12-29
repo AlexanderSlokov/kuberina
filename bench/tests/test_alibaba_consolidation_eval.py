@@ -55,12 +55,13 @@ def test_evaluate_placement_counts_active_nodes_and_stranding():
 
 def test_assert_clean_inspection_rejects_violations():
     clean = (
-        "Selector Violations: 0\nCapacity Overflow (CPU): 0.00\n"
-        "GPU Device Violations: 0\nUnassigned Pods: 0\n"
-        "Affinity Violations: 0\nPlacement Problems: 0\n"
+        "Kuberina checked the blueprint:\n"
+        "  + 10 Pods placed on 2 of 2 nodes.\n\n"
+        "Check passed: 0 hard constraint violations.\n"
     )
     assert_clean_inspection(clean, require_all_assigned=True)
-    with pytest.raises(RuntimeError, match="overflows"):
+    with pytest.raises(RuntimeError, match="violations"):
         assert_clean_inspection(
-            clean.replace("0.00", "1.00"), require_all_assigned=True
+            "Check failed: hard constraint violations found.\n",
+            require_all_assigned=True,
         )

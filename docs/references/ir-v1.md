@@ -3,13 +3,14 @@
 **Status:** normative. This document defines Kuberina IR v1. Where an implementation
 and this document disagree, the implementation has a bug.
 **Governing decision:** [ADR-0002](../explanation/adr/0002-kuberina-ir-v1-stability-contract.md).
-**Implementations:** `solver/src/parser.rs` (Rust, authoritative reader),
-`kuberina-forge` (Go, writer and linker), `research/src/kuberina/parser.py` (Python
-reference), `bench/gen_irina_testdata.py` (generator), `inspector/inspector.py`
-(independent validator).
+**Implementations:** `engine/src/parser.rs` (Rust optimization engine reader),
+`cli/` (`kuberina` Go CLI: `convert`, `check`, and `render`), and
+`bench/gen_irina_testdata.py` (benchmark generator). The `research/` directory holds the
+historical pre-v1 Python prototype and is not a normative IR v1 implementation.
 
 IR v1 has three document kinds: **Infrastructure**, **Workloads**, and **Blueprint**.
-The first two are inputs to the solver; the third is its output and the forge's input.
+The first two are inputs to `kuberina-engine`; the third is its output and the input to
+`kuberina check` and `kuberina render`.
 
 ---
 
@@ -40,7 +41,7 @@ requiredness do not change inside v1 — that is what v2 is for.
 | `network.in`, `network.out` | MB/s | same scale as disk |
 
 Anywhere a number is accepted, a Kubernetes quantity string is accepted too, and both
-parse through one shared implementation (`solver/src/quantity.rs`).
+parse through `engine/src/quantity.rs` (Rust) and `cli/internal/quantity/` (Go).
 
 **The resource block.** Wherever `resources`, `requests`, `allocatable`, or an
 `observed` percentile appears, it has this shape and no other:
@@ -115,8 +116,8 @@ daemonsets:
 | `daemonsets[].nodeSelector` | map[string]string | no | `{}` |
 | `daemonsets[].tolerations` | list[string] | no | `[]` |
 
-**Semantics.** DaemonSet resources are subtracted from every node's allocatable before
-planning begins — Phase 0, the "ballast water" deduction. Taints and tolerations are
+**Semantics.** DaemonSet resources are subtracted from every node's allocatable capacity
+before planning begins (Phase 0). Taints and tolerations are
 matched on `key` only; `value` and `effect` are accepted, preserved in the file, and
 not yet interpreted.
 
@@ -176,7 +177,7 @@ groups:                                      # optional, see §3.2
 
 A declaration with `replicas: n` becomes `n` independent pods. Names are
 `<name>-0000`, `<name>-0001`, … when `n > 1`, and `<name>-0` when `n == 1`. The pod
-identity used everywhere else — blueprint keys, affinity targets, inspector output — is
+identity used everywhere else — blueprint keys, affinity targets, `kuberina check` output — is
 `namespace/podname` after unrolling.
 
 ### 3.1.1 Affinity targets
@@ -210,8 +211,7 @@ matched, and affinity and anti-affinity had no effect on any plan (issue #26).
 
 ### 3.2 Gangs
 
-A gang is placed all-or-nothing, the scheduling equivalent of a shipping line's block
-booking. There are two ways to declare one, and they interoperate.
+A gang is placed all-or-nothing. There are two ways to declare one, and they interoperate.
 
 **Inline shorthand.** `gang: <name>` on a declaration enrols all of its replicas.
 Every pod carrying the same name forms one group, `min_members` equals the full
@@ -334,7 +334,7 @@ plan identically to manifest inputs without it.
 
 ## 4. Blueprint document
 
-The solver's output, and `kuberina-forge out`'s input.
+The output of `kuberina-engine`, and the input to `kuberina check` and `kuberina render`.
 
 ```yaml
 apiVersion: kuberina.io/v1
@@ -389,7 +389,7 @@ arrival 3), and Pod B (4 GPUs, arrival 2) is unplaced. The rule holds: removing 
 3 GPUs free, too few for B. If A needed 4 GPUs and C needed 2, removing C would leave 4
 GPUs free. B could then take the place of C, so that blueprint breaks the rule.
 
-`kuberina-forge out` refuses a blueprint with unplaced Pods: admission serves
+`kuberina render` refuses a blueprint with unplaced Pods: admission serves
 benchmarks, and a partial plan is not applied to a cluster.
 
 ---
@@ -405,8 +405,8 @@ key now fails instead of silently losing that key.
 
 **Toward v2.** A change that alters the meaning, unit, default or requiredness of any
 field above, or the shape of any document, requires `apiVersion: kuberina.io/v2` and a
-successor to this specification. When that happens, the solver reads v1 for at least one
-further minor release and `kuberina-forge` gains a conversion path.
+successor to this specification. When that happens, `kuberina-engine` reads v1 for at
+least one further minor release and `kuberina` gains a conversion path.
 
 ---
 

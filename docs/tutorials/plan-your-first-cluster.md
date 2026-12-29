@@ -1,32 +1,29 @@
-# Plan Your First Cluster
+# Plan your first cluster
 
-This tutorial takes you from a set of Kubernetes manifests to a placement plan and back
-to manifests that are ready to deploy. You work with a sample cluster of three nodes and
-three Pods, so every step finishes in under a second and you can read every line of the
-output. No running cluster is needed.
-
-The outputs in this tutorial were recorded at commit `c15a04c`.
+This tutorial takes you from a set of Kubernetes manifests to a verified placement
+blueprint and back to manifests that are ready to deploy. You work with a sample cluster
+of three nodes and three Pods, so every step finishes in less than a second and you can
+read every line of the output. No running cluster is needed.
 
 
 ## Objectives
 
-- Build the `kuberina-forge` and `kuberina-solver` tools.
-- Convert Kubernetes manifests into Kuberina IR.
-- Compute a placement plan and read it.
+- Build the `kuberina` CLI and the `kuberina-engine` optimization engine.
+- Convert Kubernetes manifests into Kuberina IR v1.
+- Calculate and automatically verify a placement blueprint.
 - Write manifests that pin each workload to its planned node.
 
 
 ## Before you begin
 
-You need the following tools:
+You need these tools:
 
 - Git.
-- A Rust toolchain, to build `kuberina-solver`. See
+- Go 1.26 or later, to build `kuberina`. See [Download and install Go](https://go.dev/doc/install).
+- A Rust toolchain, to build `kuberina-engine`. See
   [Install Rust](https://www.rust-lang.org/tools/install).
-- Go 1.26 or later, to build `kuberina-forge`. See [Download and install
-  Go](https://go.dev/doc/install).
 
-You do not need `kubectl` or access to a cluster.
+You do not need `kubectl`, Python, or access to a cluster.
 
 
 ## Build the tools
@@ -38,27 +35,27 @@ You do not need `kubectl` or access to a cluster.
     cd kuberina
     ```
 
-1. Build both tools:
+1. Build both binaries:
 
     ```shell
-    make forge-build
-    make solver-build
+    make cli-build
+    make engine-build
     ```
 
-    The first command writes `bin/kuberina-forge`. The second writes
-    `solver/target/debug/kuberina-solver`.
+    The first command writes `bin/kuberina`. The second writes
+    `engine/target/debug/kuberina-engine`.
 
-1. Add both tools to your `PATH` for this terminal session:
+1. Add both binaries to your `PATH` for this terminal session:
 
     ```shell
-    export PATH="$PWD/bin:$PWD/solver/target/debug:$PATH"
+    export PATH="$PWD/bin:$PWD/engine/target/debug:$PATH"
     ```
 
 1. Create a working directory with a copy of the sample manifests, and move into it:
 
     ```shell
     mkdir -p /tmp/kuberina-tutorial
-    cp -r forge/testdata/manifests /tmp/kuberina-tutorial/k8s
+    cp -r cli/testdata/manifests /tmp/kuberina-tutorial/k8s
     cd /tmp/kuberina-tutorial
     ```
 
@@ -85,31 +82,32 @@ The `workloads.yaml` file describes the workloads:
   run on the same node as a `trainer` Pod. It does not tolerate the `dedicated` taint.
 - A DaemonSet named `node-exporter`, which runs one Pod on every node.
 
-Before you go on, predict where the three Pods should go. The trainers need an H100
+Before you continue, predict where the three Pods should go. The trainers need an H100
 node, so they can use `gpu-a` or `gpu-b`. The parameter server cannot use `gpu-a`,
 because of the taint, and its affinity puts it next to a trainer.
 
 
 ## Convert the manifests into Kuberina IR
 
-_Kuberina IR_ (intermediate representation) is the input format of the solver: one YAML
-file that describes the nodes and one that describes the workloads. The
-`kuberina-forge in` command writes both.
+_Kuberina IR_ (intermediate representation) is the input format of the optimization
+engine: one YAML file that describes the nodes and one that describes the workloads. The
+`kuberina convert` command writes both.
 
 1. Convert the manifests:
 
     ```shell
-    kuberina-forge in --out-infra infra.yaml --out-workloads workloads.yaml ./k8s
+    kuberina convert --out-infra infra.yaml --out-workloads workloads.yaml ./k8s
     ```
 
-    Place flags before the source directory. The tool stops reading flags at the first
+    Put flags before the source directory. The CLI stops reading flags at the first
     source argument.
 
     The output is similar to this:
 
     ```console
-    wrote infra.yaml: 3 nodes, 1 daemonsets
-    wrote workloads.yaml: 2 declarations across 1 namespaces
+    Kuberina converted manifests to IR v1:
+      + infra.yaml  (3 nodes, 1 DaemonSets)
+      + workloads.yaml  (2 workloads across 1 namespaces)
     ```
 
 1. Open `workloads.yaml` and find the `trainer` entry:
@@ -131,115 +129,128 @@ file that describes the nodes and one that describes the workloads. The
     32.5 GiB per Pod. Memory is in GiB.
 
 
-## Compute a plan
+## Calculate and check a blueprint
 
-1. Run the solver:
+1. Run `kuberina solve`:
 
     ```shell
-    kuberina-solver plan --infra infra.yaml --workloads workloads.yaml
+    kuberina solve --infra infra.yaml --workloads workloads.yaml --out blueprint.yaml
     ```
 
-    While the genetic algorithm runs, the solver prints a progress line every ten
-    generations. When it finishes, the output ends with lines similar to this:
+    `kuberina solve` runs `kuberina-engine` to calculate the placement and then runs the
+    independent Go verifier (`kuberina check`) automatically. The output ends with lines
+    similar to this:
 
     ```console
-    ═══ Phase 0: DaemonSet Pre-deduction (Ballast Water) ═══
-      gpu-a: 64.0 → 63.90 CPU, 256.0 → 255.875 GiB RAM (-0.10 CPU, -0.125 GiB overhead)
-      gpu-b: 64.0 → 63.90 CPU, 256.0 → 255.875 GiB RAM (-0.10 CPU, -0.125 GiB overhead)
-      std-a: 16.0 → 15.90 CPU, 64.0 → 63.875 GiB RAM (-0.10 CPU, -0.125 GiB overhead)
+    Kuberina calculated the following placement (1 DaemonSet subtracted from node capacity):
 
-    ═══ Final Blueprint (Stowage Plan) ═══
-      ...
-      gpu-a:
-        CPU: 0.00/63.90 (0%)
-        RAM: 0.000/255.875 GiB (0%)
+      - gpu-a  (empty)
+      + gpu-b  (CPU 20.50/63.90 [32%], RAM 81.00/255.88 GiB [32%], GPU 2/8)
+          + ai/parameter-server-0
+          + ai/trainer-0000
+          + ai/trainer-0001
 
-      gpu-b:
-        - parameter-server-0
-        - trainer-0000
-        - trainer-0001
-        CPU: 20.50/63.90 (32%)
-        RAM: 81.000/255.875 GiB (32%)
+      - std-a  (empty)
 
-      std-a:
-        CPU: 0.00/15.90 (0%)
-        RAM: 0.000/63.875 GiB (0%)
+    Blueprint: 3 Pods placed, 1 of 3 nodes used, 2 empty.
 
-      (Full stowage plan exported to kuberina_solution.yaml)
-      ✅ FEASIBLE — every hard constraint holds.
+    ─────────────────────────────────────────────────────────────────────────────
+
+    Saved the blueprint to: blueprint.yaml
+
+    To write manifests pinned to these nodes, run:
+        kuberina render --blueprint "blueprint.yaml" --out <dir> <manifests>
+
+    Kuberina checked the blueprint:
+      + 3 Pods placed on 1 of 3 nodes.
+
+    ─────────────────────────────────────────────────────────────────────────────
+
+    Check passed: 0 hard constraint violations.
     ```
 
-1. Read the Phase 0 lines. The `node-exporter` DaemonSet runs on every node and asks
-   for 0.1 CPU and 0.125 GiB. The solver subtracts that from each node before it places
-   anything, so `gpu-a` offers 63.90 CPUs instead of 64.
+1. Read the node capacities. The `node-exporter` DaemonSet runs on every node and asks
+   for 0.1 CPU and 0.125 GiB. The engine subtracts that overhead before placement, so
+   `gpu-b` offers 63.90 CPUs and 255.88 GiB of memory instead of 64 CPUs and 256 GiB.
 
-1. Read the placement. All three Pods are on `gpu-b`, and `gpu-a` and `std-a` stay
-   empty. This matches the prediction from earlier:
+1. Read the placement. All three Pods are on `gpu-b`, while `gpu-a` and `std-a` stay
+   empty. This matches the prediction:
 
     - The trainers need an H100 node: `gpu-a` or `gpu-b`.
     - The parameter server cannot use `gpu-a`, and its affinity puts it next to a
       trainer.
-    - The solver prefers plans that use fewer nodes, and one node holds all three Pods
+    - The engine prefers plans that use fewer nodes, and one node holds all three Pods
       at 32% CPU.
 
-1. Read the last line. FEASIBLE means that the plan satisfies every _hard constraint_:
-   no node is over capacity, and every node selector and taint is respected.
+1. Read the check result. `Check passed: 0 hard constraint violations.` confirms that the
+   independent Go verifier checked every hard constraint from scratch without sharing code
+   with `kuberina-engine`.
 
 > [!CAUTION]
 > The `trainer` Deployment also asks Kubernetes to spread its replicas across zones,
 > with at most one replica of difference between zones. This plan puts both replicas in
-> zone az-2, and the solver reports no penalty for it. At commit `c15a04c`, the solver
+> zone az-2, and the engine reports no penalty for it. Currently, `kuberina-engine`
 > ignores topology spread rules that use the standard Kubernetes key
 > `topology.kubernetes.io/zone`. The fix is tracked as K-2 in
 > [BACKLOG.md](../../BACKLOG.md).
 
 
-## Read the blueprint
+## Read the blueprint and create a heatmap
 
-A _blueprint_ is the file that records the plan. Print it:
+1. Print `blueprint.yaml`:
 
-```shell
-cat kuberina_solution.yaml
-```
+    ```shell
+    cat blueprint.yaml
+    ```
 
-The output is similar to this:
+    The output is similar to this:
 
-```yaml
-apiVersion: kuberina.io/v1
-kind: Blueprint
-metadata:
-  feasible: true
-  pods: 3
-  activeNodes: 1
-solution:
-  ai/parameter-server-0: gpu-b
-  ai/trainer-0000: gpu-b
-  ai/trainer-0001: gpu-b
-```
+    ```yaml
+    apiVersion: kuberina.io/v1
+    kind: Blueprint
+    metadata:
+      feasible: true
+      pods: 3
+      activeNodes: 1
+    solution:
+      ai/parameter-server-0: gpu-b
+      ai/trainer-0000: gpu-b
+      ai/trainer-0001: gpu-b
+    ```
 
-Each line under `solution` maps one Pod to one node, and each Pod is named
-`<namespace>/<workload>-<index>`. The `metadata.feasible` field is the verdict from the
-last step. A team reviews this file before anything is deployed. To change the plan,
-edit `infra.yaml` or `workloads.yaml` and run the solver again.
+    Each line under `solution` maps one Pod to one node, and each Pod is named
+    `<namespace>/<workload>-<index>`. A team examines this file before deployment. To
+    change the plan, edit `infra.yaml` or `workloads.yaml` and run `kuberina solve` again.
+
+1. Optional: run `kuberina check` with `--html` to write a node utilization heatmap:
+
+    ```shell
+    kuberina check --infra infra.yaml --workloads workloads.yaml \
+        --blueprint blueprint.yaml --html dashboard.html
+    ```
 
 
 ## Write the planned manifests
 
-1. Apply the blueprint to the original manifests:
+1. Render the original manifests with the approved blueprint:
 
     ```shell
-    kuberina-forge out --blueprint kuberina_solution.yaml --out ./planned ./k8s
+    kuberina render --blueprint blueprint.yaml --out ./planned ./k8s
     ```
 
     The output is similar to this:
 
     ```console
-    wrote 2 manifest file(s) to ./planned
-      ai/parameter-server → 1 replica(s) on gpu-b
-      ai/trainer → 2 replica(s) on gpu-b
+    Kuberina added required nodeAffinity to the planned workloads:
+      ~ ai/parameter-server  -> gpu-b (1 replica(s))
+      ~ ai/trainer  -> gpu-b (2 replica(s))
 
-    Each workload is pinned with a required nodeAffinity on kubernetes.io/hostname.
-    Review, then apply with kubectl.
+    ─────────────────────────────────────────────────────────────────────────────
+
+    Wrote 2 manifest file(s) to: ./planned
+
+    No cluster was modified. To deploy, examine the files and run:
+        kubectl apply -f "./planned"
     ```
 
 1. Open `planned/workloads.yaml` and find the `trainer` Deployment. The tool added one
@@ -257,7 +268,7 @@ edit `infra.yaml` or `workloads.yaml` and run the solver again.
                     - gpu-b
     ```
 
-    This _node affinity_ tells `kube-scheduler` that the Pods may run only on the node
+    This _node affinity_ tells `kube-scheduler` that the Pods can run only on the node
     named `gpu-b`. Everything else in the file matches the original manifest.
 
 On a real cluster, you would now run `kubectl apply -f ./planned`.
@@ -273,10 +284,10 @@ On a real cluster, you would now run `kubectl apply -f ./planned`.
     ```
 
 
-## What's next
+## Next steps
 
 - Plan your own cluster with the steps in [Plan a deployment](../../README.md#plan-a-deployment).
 - Read the input and output formats in [Kuberina IR v1](../references/ir-v1.md).
-- Learn why `kuberina-forge` runs as a command-line tool in
+- Learn why `kuberina` runs as a command-line tool in
   [ADR-0001](../explanation/adr/0001-go-component-is-a-cli.md).
 - Read the mathematical model in [PAPER.md](../references/PAPER.md).

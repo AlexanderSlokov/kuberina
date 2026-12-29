@@ -9,7 +9,7 @@ Usage, from `bench/`:
 
     uv run --with pyyaml python -m alibaba.rejection_metrics \\
         --sequence alibaba/out/seed42/sequence.csv --infra alibaba/out/seed42/infra.yaml \\
-        --blueprint walk=walk/kuberina_solution.yaml
+        --blueprint walk=walk/blueprint.yaml
 """
 
 from __future__ import annotations
