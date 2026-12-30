@@ -67,13 +67,74 @@ func TestDaemonSetsGoToInfrastructureNotWorkloads(t *testing.T) {
 }
 
 func TestContainerRequestsAreSummed(t *testing.T) {
-	trainer := findPod(t, convertTestdata(t), "ai", "trainer")
+	res := convertTestdata(t)
+	trainer := findPod(t, res, "ai", "trainer")
 	// 8 + 250m CPU, 32Gi + 512Mi RAM, across two containers.
 	assertClose(t, "trainer cpu", trainer.Requests.CPU, 8.25)
 	assertClose(t, "trainer ram", trainer.Requests.RAM, 32.5)
 	assertClose(t, "trainer gpu", trainer.Requests.GPU, 1)
+	if trainer.Limits == nil || !trainer.Limits.HasRAM {
+		t.Fatalf("trainer limits.ram missing: %+v", trainer.Limits)
+	}
+	assertClose(t, "trainer limits.ram", trainer.Limits.RAM, 64)
 	if trainer.Replicas != 2 {
 		t.Errorf("replicas = %d, want 2", trainer.Replicas)
+	}
+	ps := findPod(t, res, "ai", "parameter-server")
+	if ps.Limits != nil {
+		t.Errorf("parameter-server has no memory limits; expected nil, got %+v", ps.Limits)
+	}
+}
+
+func TestContainerMemoryLimitsSumNonInitAndIgnoreCPUOnlyLimits(t *testing.T) {
+	manifest := `
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: multi, namespace: ai }
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: init
+          resources: { limits: { memory: 128Gi } }
+      containers:
+        - name: main
+          resources:
+            requests: { cpu: "2", memory: 8Gi }
+            limits: { cpu: "4", memory: 16Gi }
+        - name: sidecar
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: cpu-limit-only, namespace: ai }
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests: { cpu: "1" }
+            limits: { cpu: "2" }
+`
+	objects, err := k8s.Load([]k8s.Source{"-"}, strings.NewReader(manifest))
+	if err != nil {
+		t.Fatalf("loading: %v", err)
+	}
+	res, err := Convert(objects)
+	if err != nil {
+		t.Fatalf("converting: %v", err)
+	}
+	multi := findPod(t, res, "ai", "multi")
+	if multi.Limits == nil || !multi.Limits.HasRAM {
+		t.Fatalf("multi limits missing: %+v", multi.Limits)
+	}
+	assertClose(t, "multi limits.ram", multi.Limits.RAM, 16.5)
+	cpuOnly := findPod(t, res, "ai", "cpu-limit-only")
+	if cpuOnly.Limits != nil {
+		t.Errorf("cpu-only limits must omit pod.Limits, got %+v", cpuOnly.Limits)
 	}
 }
 

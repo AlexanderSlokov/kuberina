@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Optional `limits.ram` in Kuberina IR v1 and `kuberina convert` (`M-1`,
+  `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/convert/`).** Added
+  `limits.ram` on workload declarations, summed non-init container `resources.limits.memory`
+  values in `kuberina convert`, and preserved explicit `limits: { ram: 0 }` on round-trip.
 - **Accepted [ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md)
   for `v0.6.0` offline `OR-Tools CP-SAT` baselines and `v0.7.0` `BtrPlace` contingency**
   (`ROADMAP.md`, `BACKLOG.md`). Scheduled symmetry-broken monolithic `CP-SAT` (sub-cluster
@@ -16,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transition-planning paper and IEEE peer-review novelty contingency.
 
 ### Changed
+- **Renamed `observed` to `usage` outright in Kuberina IR v1 and `cli/internal/ir/` (`M-1`,
+  `docs/references/ir-v1.md`, `cli/internal/ir/`).** Removed the `observed` field name with
+  no alias so unknown-field checks reject `observed` and name it.
 - **Resequenced post-`v0.6.0` milestones in [`ROADMAP.md`](ROADMAP.md) and
   [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md).** Moved
   safe workload transition planning (`Blueprint A` → `Blueprint B`) to `v0.7.0` so all

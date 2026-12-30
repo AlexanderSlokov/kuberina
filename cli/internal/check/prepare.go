@@ -20,6 +20,8 @@ func PreDeductDaemonSets(nodes []ir.Node, daemonsets []ir.DaemonSet) []Effective
 		subtractMatchingDaemonSets(&capVec, node.Labels, daemonsets)
 		effective = append(effective, EffectiveNode{
 			Name:       node.Name,
+			Zone:       node.Zone,
+			Rack:       node.Rack,
 			Labels:     node.Labels,
 			Capacity:   capVec,
 			GPUDevices: node.GPUDevices,
@@ -108,16 +110,17 @@ func expandDeclaration(ns string, decl ir.Pod) ([]UnrolledPod, error) {
 	out := make([]UnrolledPod, 0, total)
 	for i := 0; i < total; i++ {
 		out = append(out, UnrolledPod{
-			Identity:     ns + "/" + ReplicaName(decl.Name, i, total),
-			Declaration:  declarationID,
-			Requests:     req,
-			GPUDevices:   gpuDevices,
-			GPUMilli:     decl.GPUMilli,
-			HasGPUMilli:  hasMilli,
-			Arrival:      decl.Arrival,
-			NodeSelector: decl.NodeSelector,
-			Affinity:     wrapRawTargets(decl.Affinity),
-			AntiAffinity: append([]string(nil), decl.AntiAffinity...),
+			Identity:       ns + "/" + ReplicaName(decl.Name, i, total),
+			Declaration:    declarationID,
+			Requests:       req,
+			GPUDevices:     gpuDevices,
+			GPUMilli:       decl.GPUMilli,
+			HasGPUMilli:    hasMilli,
+			Arrival:        decl.Arrival,
+			NodeSelector:   decl.NodeSelector,
+			Affinity:       wrapRawTargets(decl.Affinity),
+			AntiAffinity:   append([]string(nil), decl.AntiAffinity...),
+			TopologySpread: decl.TopologySpread,
 		})
 	}
 	return out, nil

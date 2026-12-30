@@ -98,13 +98,24 @@ func printAccountingAndOrder(w io.Writer, r *Report, bang string, style termstyl
 }
 
 func printSoftWarnings(w io.Writer, r *Report, style termstyle.Palette) {
-	if r.AffinityViolations == 0 {
-		return
+	if r.AffinityViolations > 0 {
+		fmt.Fprintf(w, "  %s %d soft affinity %s unmet %s.\n",
+			style.Yellow("Warnings:"), r.AffinityViolations,
+			plural(r.AffinityViolations, "rule", "rules"),
+			style.Dim("(preferences only)"))
 	}
-	fmt.Fprintf(w, "  %s %d soft affinity %s unmet %s.\n",
-		style.Yellow("Warnings:"), r.AffinityViolations,
-		plural(r.AffinityViolations, "rule", "rules"),
-		style.Dim("(preferences only)"))
+	printTopologySpreads(w, r.TopologySpreads, style)
+}
+
+func printTopologySpreads(w io.Writer, spreads []TopologySpreadGroup, style termstyle.Palette) {
+	for _, g := range spreads {
+		label := style.Bold("Topology spread:")
+		if g.Penalty > 0 {
+			label = style.Yellow("Topology spread:")
+		}
+		fmt.Fprintf(w, "  %s %s (%s) actual skew %d, maxSkew %d\n",
+			label, g.Declaration, g.TopologyKey, g.ActualSkew, g.MaxSkew)
+	}
 }
 
 func printFooter(w io.Writer, r *Report, htmlPath string, style termstyle.Palette) {

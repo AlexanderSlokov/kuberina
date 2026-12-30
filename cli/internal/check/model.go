@@ -11,6 +11,8 @@ const floatTolerance = 1e-9
 // EffectiveNode holds one node after Phase 0 DaemonSet capacity subtraction.
 type EffectiveNode struct {
 	Name       string
+	Zone       string
+	Rack       string
 	Labels     map[string]string
 	Capacity   ir.Vector8D
 	GPUDevices int
@@ -18,16 +20,26 @@ type EffectiveNode struct {
 
 // UnrolledPod holds one replica of a workload declaration with resolved targets.
 type UnrolledPod struct {
-	Identity     string
-	Declaration  string
-	Requests     ir.Vector8D
-	GPUDevices   int
-	GPUMilli     int
-	HasGPUMilli  bool
-	Arrival      *int
-	NodeSelector map[string]string
-	Affinity     [][]string
-	AntiAffinity []string
+	Identity       string
+	Declaration    string
+	Requests       ir.Vector8D
+	GPUDevices     int
+	GPUMilli       int
+	HasGPUMilli    bool
+	Arrival        *int
+	NodeSelector   map[string]string
+	Affinity       [][]string
+	AntiAffinity   []string
+	TopologySpread *ir.TopologySpread
+}
+
+// TopologySpreadGroup holds the evaluated skew and soft penalty for one spread group.
+type TopologySpreadGroup struct {
+	Declaration string
+	TopologyKey string
+	ActualSkew  int
+	MaxSkew     int
+	Penalty     int
 }
 
 // NodeLoad records the total resource consumption and Pods assigned to one node.
@@ -53,6 +65,7 @@ type Report struct {
 	GPUDeviceViolations []string
 	UnassignedPods      int
 	AffinityViolations  int
+	TopologySpreads     []TopologySpreadGroup
 	PlacementProblems   []string
 	AdmissionMode       string
 	GPUPlaced           float64

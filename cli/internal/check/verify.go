@@ -59,6 +59,10 @@ func evaluatePrepared(nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.B
 	if err != nil {
 		return nil, err
 	}
+	spreads, err := EvaluateTopologySpread(nodes, pods, blueprint.Solution)
+	if err != nil {
+		return nil, err
+	}
 	placedGPU, capGPU := GPUAllocation(nodes, pods, blueprint.Solution)
 
 	return &Report{
@@ -71,6 +75,7 @@ func evaluatePrepared(nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.B
 		GPUDeviceViolations: gpuViolations,
 		UnassignedPods:      unassigned,
 		AffinityViolations:  CountAffinityViolations(pods, blueprint.Solution),
+		TopologySpreads:     spreads,
 		PlacementProblems:   PlacementProblems(pods, blueprint.Solution, blueprint.Unplaced),
 		AdmissionMode:       blueprint.Metadata.Admission,
 		GPUPlaced:           placedGPU,

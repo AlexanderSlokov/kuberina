@@ -42,6 +42,19 @@ func resourcesFrom(quantities map[string]k8s.Quantity, owner string) (ir.Resourc
 	return out, nil
 }
 
+// memoryLimitFrom reads a container limits map and returns its memory limit in GiB.
+func memoryLimitFrom(limits map[string]k8s.Quantity, owner string) (float64, bool, error) {
+	raw, ok := limits[resMemory]
+	if !ok {
+		return 0, false, nil
+	}
+	gib, err := quantity.Memory(string(raw))
+	if err != nil {
+		return 0, false, fmt.Errorf("%s: %w", owner, err)
+	}
+	return gib, true, nil
+}
+
 // assignDimension writes one Kubernetes resource into the dimension it belongs to.
 func assignDimension(out *ir.Resources, name, raw string) error {
 	switch {
