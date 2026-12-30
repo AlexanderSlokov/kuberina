@@ -88,3 +88,22 @@ group Forward Checking are not exercised on MSC Irina.
 | M-2 | Parse `limits.ram` and `usage` (rejecting `observed`) in `kuberina-engine` and implement `--pack-memory-by request \| usage-p99 \| usage-peak \| limit` (`max(request, selected)` on RAM only; fall back to `request` when `usage` is absent; emit a warning when `limit` is selected for a Pod without `limits.ram`). Report per-node sum of memory `limits` next to `allocatable` and flag overcommitted nodes in `blueprint.yaml`. Update `--headroom` `--help` text to state that it reserves capacity for growth and does not prevent OOM kills. | `engine/src/parser.rs`, `engine/src/model.rs`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/` | M-1 | Without `--pack-memory-by`, MSC Irina FFD seed fitness matches `1,587,653.1260` (full packing) and `2,311,466.1293` (`--headroom 20`) to the last digit; on one 64 GiB node with 16 Pods (`request: 4Gi`, `limit: 8Gi`), `request` places 16 Pods and `limit` places 8; `usage-p99` and `usage-peak` fall back to `request` when `usage` is absent; and `blueprint.yaml` reports per-node memory-limit sums and overcommitted status. |
 | M-3 | Forward `--pack-memory-by` in `kuberina solve` and verify per-Pod packed memory and per-node memory-limit overcommit independently in `cli/internal/check` (`kuberina check`). Update `README.md` for `--pack-memory-by` and `--headroom`, and record the fixture and MSC Irina checks in `docs/references/sessions/` (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/`, `cli/internal/solve/`, `cli/cmd/kuberina/`, `README.md`, `docs/references/sessions/` | M-2 | `kuberina check` reports the exact same per-Pod packed memory and overcommitted nodes as `kuberina-engine` with zero shared code, `README.md` and `docs/references/ir-v1.md` document `limits`, `usage`, `--pack-memory-by`, and `--headroom`, and a session record documents the runs. |
 | K-1 | Display per-node divergence between declared `requests` and recorded `usage` alongside the utilization heatmap in `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13), [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/` | M-3 | `kuberina check --html` displays per-node divergence between `requests` and `usage`, and an absent `usage` block leaves all outputs unchanged. |
+
+### 1D. Offline combinatorial solver baselines (`bench/`)
+
+**ROADMAP:** Phase 2 (`v0.6.0`), *Offline combinatorial solver baselines* ·
+**Decision:** [ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md)
+
+| ID | Task | Changes | Depends on | Done when |
+|---|---|---|---|---|
+| B-4 | Implement an open-source `Google OR-Tools CP-SAT` offline baseline runner in `bench/` supporting (1) symmetry-broken monolithic `CP-SAT` and (2) `POP + CP-SAT` (`k`-partitioned parallel solving, SOSP '21) on Kuberina IR v1 `infra.yaml` and `workloads.yaml`, writing standard `blueprint.yaml` files verified by `bin/kuberina check`. Run exact-oracle comparisons on 50–100-node Alibaba sub-clusters and equal-thread time-budgeted (`1 s`, `30 s`, `300 s`, `1,800 s`) comparisons against `kuberina-engine` (`none`, `sa`, `ga`) on full Alibaba and gang-enabled MSC Irina snapshots. | `bench/`, `Makefile`, `docs/references/sessions/`, `docs/plans/benchmarks/` | S-1, K-2, B-2 | Every `CP-SAT` and `POP + CP-SAT` blueprint passes `bin/kuberina check` with zero hard violations, unit tests verify symmetry-broken `gpuDevices` and partition merging on small fixtures, and a session record documents exact sub-cluster optimality gaps, presolve/RAM limits, and full-cluster anytime curves. |
+
+---
+
+## Stage 2 — White paper updates (`docs/references/PAPER.md`)
+
+**Do each paper item only after its upstream repository tasks are complete.**
+
+| ID | Task | Issue / Depends on | Done when |
+|---|---|---|---|
+| P-3 | Add the five-row evaluation comparison (`Online FGD` / `Best-Fit`, `Monolithic CP-SAT`, `POP + CP-SAT`, `Kuberina Phase 1`, `Kuberina SA / GA`) and updated `v0.6.0` session records to `docs/references/PAPER.md`, `docs/references/paper/main.tex`, and vector figures ([ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md)). | Depends on B-4 and `v0.6.0` engine tasks | `PAPER.md` and `PAPER.pdf` match all `v0.6.0` session records and pass `make paper-test`. |
