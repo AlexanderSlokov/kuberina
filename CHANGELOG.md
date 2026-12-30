@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Resequenced post-`v0.6.0` milestones in [`ROADMAP.md`](ROADMAP.md) and
+  [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md).** Moved
+  safe workload transition planning (`Blueprint A` → `Blueprint B`) to `v0.7.0` so all
+  Day-1 and Day-2 IR v1 fields settle before the `v1.0.0` GA contract freeze
+  ([ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md)), and moved
+  distributed gRPC transport and non-Kubernetes adapters to `v1.x` post-GA.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

@@ -1,8 +1,8 @@
 # RFC-0001: Pluggable Phase 2 search algorithms, node-pool grouping, and workload transition plans
 
-**Status:** Accepted — 2026-12-17 (initial draft 2026-11-06)
+**Status:** Accepted — 2026-12-17, amended 2026-12-30 (initial draft 2026-11-06)
 **Decider:** Founder (@AleksandrSlokov)
-**Affects:** `ROADMAP.md` (`v0.6.0` and `v0.8.0`), `engine/` (Phase 2 optimizer architecture)
+**Affects:** `ROADMAP.md` (`v0.6.0` and `v0.7.0`), `engine/` (Phase 2 optimizer architecture)
 
 ## Summary
 
@@ -18,9 +18,10 @@ decisions of 2026-12-17:
    a peer Phase 2 optimization engine behind a common interface. Operators can select `ga`,
    `sa`, or `none` (Phase 1 only).
 1. **Safe workload transition planning (`Blueprint A` → `Blueprint B`):** **Accepted for
-   `v0.8.0` (high-level roadmap item).** Calculating low-disruption re-plans and safe
-   ordered rollout steps enters `ROADMAP.md` after the general CLI and IR interfaces
-   stabilize. Detailed schema and CLI design wait until that milestone begins.
+   `v0.7.0` (amended 2026-12-30 from `v0.8.0`).** Calculating low-disruption re-plans and
+   safe ordered rollout steps enters `ROADMAP.md` ahead of the `v1.0.0` GA schema freeze,
+   while distributed gRPC solving and non-Kubernetes adapters move to `v1.x` post-GA.
+   Detailed schema and CLI design wait until `v0.7.0` begins.
 
 ## Empirical context from the repository
 
@@ -114,10 +115,12 @@ computing `Blueprint B` from scratch has two operational gaps:
   gang, and availability constraints. Live execution on a cluster remains outside this
   repository (in KIP or operator GitOps pipelines).
 
-**Founder decision (2026-12-17):** Add safe workload transition planning to `ROADMAP.md`
-as a later milestone (`v0.8.0`), after the unified CLI, IR v1 surface, and engine ports
-(`v0.5.0`–`v0.7.0`) are stable. Defer detailed IR fields, CLI flags, and `BACKLOG.md`
-tasks until work on `v0.8.0` starts.
+**Founder decision (2026-12-17, amended 2026-12-30):** Schedule safe workload transition
+planning at `v0.7.0` so Day-2 re-planning and rollout verification settle before the
+`v1.0.0` IR v1 and CLI contract freeze ([ADR-0002](../adr/0002-kuberina-ir-v1-stability-contract.md)),
+and move distributed gRPC transport and non-Kubernetes platform adapters to `v1.x` after
+GA. Defer detailed IR fields, CLI flags, and `BACKLOG.md` tasks until work on `v0.7.0`
+starts.
 
 ## Related documents
 

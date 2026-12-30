@@ -7,10 +7,13 @@ technical prerequisites:
 1. `v0.6.0`: Refactor `kuberina-engine` into hexagonal ports and adapters, add selectable
    Simulated Annealing alongside the Genetic Algorithm, improve search speed and objective
    scaling, add memory-packing safety, and run later production traces.
-1. `v0.7.0`: Add remote gRPC solving and non-Kubernetes adapters on top of the hexagonal
-   engine ports and the unified Go CLI.
-1. `v0.8.0`: Add safe workload transition planning (`Blueprint A` → `Blueprint B`) once the
-   general CLI and IR interfaces are stable.
+1. `v0.7.0`: Add safe workload transition planning (`Blueprint A` → `Blueprint B`) so all
+   Day-1 and Day-2 Kuberina IR v1 and CLI fields settle before the `v1.0.0` freeze.
+1. `v1.0.0`: Freeze the Kuberina IR v1 and `kuberina` CLI contracts
+   ([ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md)) and publish
+   the normative IR v1 JSON Schema.
+1. `v1.x` (`v1.1+`): Add remote gRPC solving and non-Kubernetes adapters on top of the
+   frozen `v1.0.0` GA contracts and hexagonal engine ports.
 
 ---
 
@@ -94,7 +97,7 @@ protection.
   ([RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)):**
   - Separate the optimization core (Phase 0, FFD/BFD, Phase 2 search, CSP) from input and
     output adapters (YAML file readers and writers). This prepares `kuberina-engine` to
-    accept a gRPC adapter in `v0.7.0` without changing domain code.
+    accept a gRPC adapter in `v1.x` without changing domain code.
   - Put Phase 2 refinement behind a common optimizer interface and add **Simulated
     Annealing (SA)** as a selectable peer alongside the **Genetic Algorithm (GA)** (for
     example, choosing `ga`, `sa`, or `none`), building on `S-1` delta fitness evaluation.
@@ -120,34 +123,13 @@ protection.
 
 ---
 
-## Phase 3: Distributed solving and platform-agnostic targets (`v0.7.0`)
+## Phase 3: Safe workload transition planning (`v0.7.0`)
 
-**Why this phase comes third:** Streaming gRPC builds directly on `kuberina solve`
-(`v0.5.0`) and the hexagonal ports in `kuberina-engine` (`v0.6.0`). Non-Kubernetes targets
-plug into `kuberina convert` and `kuberina render` without changing Kuberina IR or
-`kuberina-engine`.
-
-**Goal:** Run heavy optimization away from expensive cloud nodes and support orchestrators
-beyond Kubernetes.
-
-- [ ] **gRPC and Protobuf transport:** Add a gRPC adapter between `kuberina` (`cli/`) and
-  `kuberina-engine` (`engine/`) as an alternative to local YAML files (`kuberina solve`
-  against a remote `kuberina-engine` endpoint).
-- [ ] **Cloud-to-edge offloading:** Run lightweight `kuberina` CLI jobs in cloud CI or
-  edge pipelines, send Kuberina IR over gRPC to on-premise `kuberina-engine` servers at
-  zero cloud compute cost, and receive the verified `blueprint.yaml`.
-- [ ] **Platform-agnostic `convert` and `render` targets:** Add frontend/backend adapters
-  in `cli/` for Proxmox, HashiCorp Nomad, HPC schedulers (Slurm), and IoT edge fleets,
-  while `kuberina-engine` continues to operate purely on Kuberina IR.
-- [ ] **Optional native Helm, Kustomize, and cloud API readers:** Wait until operators ask
-  for an alternative to the `helm template | kuberina convert -` pipe.
-
----
-
-## Phase 4: Safe workload transition planning (`v0.8.0`)
-
-**Why this phase waits until `v0.8.0`:** Transition planning extends the CLI and IR after
-the core `kuberina` / `kuberina-engine` interfaces (`v0.5.0`–`v0.7.0`) are stable. Design
+**Why this phase comes before `v1.0.0`:** Transition planning introduces Day-2 re-planning
+inputs and ordered rollout steps into Kuberina IR v1 and `kuberina`. Completing it in
+`v0.7.0` settles the full IR v1 schema and CLI flags before clauses 3 and 4 of
+[ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md) freeze at
+`v1.0.0`, and avoids rewriting gRPC schemas or external platform adapters twice. Design
 background: [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md)
 (detailed specification deferred until this phase starts).
 
@@ -163,12 +145,42 @@ unnecessary Pod movement and verified intermediate rollout steps.
 
 ---
 
-## Stabilization toward `v1.0.0`
+## General Availability (`v1.0.0`)
+
+**Goal:** Freeze the Kuberina IR v1 and `kuberina` CLI contracts once both Day-1 placement
+and Day-2 transition planning are verified on Kubernetes.
 
 - [ ] **Freeze IR v1 and CLI contract:** At `v1.0.0`, clauses 3 and 4 of
   [ADR-0002](docs/explanation/adr/0002-kuberina-ir-v1-stability-contract.md) take full
   effect (additive-only changes in `v1`; breaking schema changes require `kuberina.io/v2`
   with a conversion path in `kuberina`).
+- [ ] **Publish normative IR v1 JSON Schema:** Ship a machine-readable JSON Schema matching
+  [`docs/references/ir-v1.md`](docs/references/ir-v1.md) for external producers and CI
+  validators.
+
+---
+
+## Phase 4 (post-GA): Distributed solving and platform-agnostic targets (`v1.x`)
+
+**Why this phase follows `v1.0.0` GA:** Streaming gRPC and non-Kubernetes adapters build
+on the hexagonal ports in `kuberina-engine` (`v0.6.0`) and the frozen `v1.0.0` GA CLI and
+IR v1 contracts. Sequencing ecosystem integrations after `v1.0.0` ensures that Protobuf
+schemas and external platform adapters are written once against a stable specification.
+
+**Goal:** Run heavy optimization away from expensive cloud nodes and support orchestrators
+beyond Kubernetes.
+
+- [ ] **gRPC and Protobuf transport:** Add a gRPC adapter between `kuberina` (`cli/`) and
+  `kuberina-engine` (`engine/`) as an alternative to local YAML files (`kuberina solve`
+  against a remote `kuberina-engine` endpoint).
+- [ ] **Cloud-to-edge offloading:** Run lightweight `kuberina` CLI jobs in cloud CI or
+  edge pipelines, send Kuberina IR over gRPC to on-premise `kuberina-engine` servers at
+  zero cloud compute cost, and receive the verified `blueprint.yaml`.
+- [ ] **Platform-agnostic `convert` and `render` targets:** Add frontend/backend adapters
+  in `cli/` for Proxmox, HashiCorp Nomad, HPC schedulers (Slurm), and IoT edge fleets,
+  while `kuberina-engine` continues to operate purely on Kuberina IR.
+- [ ] **Optional native Helm, Kustomize, and cloud API readers:** Wait until operators ask
+  for an alternative to the `helm template | kuberina convert -` pipe.
 
 ---
 
