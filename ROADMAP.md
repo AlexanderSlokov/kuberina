@@ -118,6 +118,16 @@ protection.
   - Report the per-node sum of memory `limits` next to `allocatable` and mark overcommitted
     nodes in `blueprint.yaml` and `kuberina check`.
   - Report per-node difference between `requests` and `usage` in `kuberina check --html`.
+- [ ] **Offline combinatorial solver baselines
+  ([ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md),
+  `B-4`):** Compare `kuberina-engine` (`none`, `sa`, `ga`) against two open-source
+  `Google OR-Tools CP-SAT` offline baselines on identical Kuberina IR v1 snapshots, thread
+  counts, and wall-clock budgets, verified independently by `kuberina check`:
+  - *Symmetry-broken monolithic `CP-SAT`:* Exact integer oracle (`0%` gap) on 50-to-100-node
+    Alibaba sub-clusters and empirical scaling boundary on full 1,213-node snapshots.
+  - *`POP + CP-SAT` (Partitioned Optimization Problems, SOSP '21):* `k`-way partitioned
+    parallel `CP-SAT` baseline measuring partition-boundary stranding on asymmetric GPU
+    hardware and cross-node gang/spread splitting.
 - [ ] **Additional production traces ([#24](https://github.com/AlexanderSlokov/kuberina/issues/24)):**
   Evaluate Kuberina on Alibaba `cluster-trace-gpu-v2026`, then `cluster-trace-v2018`.
 
@@ -142,6 +152,11 @@ unnecessary Pod movement and verified intermediate rollout steps.
   steps from `Blueprint A` to `Blueprint B` so every intermediate step obeys declared
   capacity, GPU device, gang, and availability rules, verified independently by
   `kuberina check`.
+- [ ] **`BtrPlace` reconfiguration baseline and IEEE contingency
+  ([ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md)):**
+  Evaluate transition planning against `BtrPlace` for a dedicated Day-2 reconfiguration
+  paper, while holding this milestone ready as a novelty contingency if IEEE peer review
+  on the Day-1 placement paper requests Day-2 transition evidence.
 
 ---
 
