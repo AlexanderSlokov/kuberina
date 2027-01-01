@@ -1,0 +1,22 @@
+Kuberina checked the blueprint:
+  + 2722 Pods placed, 0 unplaced (admission: free), 516 of 620 nodes used.
+  GPU Allocation: 152.00 of 800 GPUs (19.00%)
+  Warnings: 520 soft affinity rules unmet (preferences only).
+  Topology spread: ai/llm-inference (zone) actual skew 2, maxSkew 1
+  Topology spread: ai/embedding-server (rack) actual skew 12, maxSkew 1
+  Topology spread: ai/vision-pipeline (zone) actual skew 0, maxSkew 1
+  Topology spread: ai/recommendation-ml (zone) actual skew 1, maxSkew 1
+  Topology spread: cache/redis-cache (rack) actual skew 0, maxSkew 1
+  Topology spread: commerce/order-service (zone) actual skew 1, maxSkew 1
+  Topology spread: commerce/inventory-service (rack) actual skew 0, maxSkew 1
+  Topology spread: database/postgres-primary (zone) actual skew 2, maxSkew 1
+  Topology spread: fintech/payment-service (rack) actual skew 2, maxSkew 1
+  Topology spread: frontend/web-frontend (rack) actual skew 0, maxSkew 1
+  Topology spread: platform/api-gateway (zone) actual skew 1, maxSkew 1
+  Topology spread: search/elasticsearch (zone) actual skew 0, maxSkew 1
+  Topology spread: security/auth-service (zone) actual skew 1, maxSkew 1
+  Topology spread: security/vault (rack) actual skew 0, maxSkew 1
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.

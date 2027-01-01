@@ -1,0 +1,71 @@
+{
+  "nodes": 620,
+  "pods": 2722,
+  "groups": 4,
+  "threads": 8,
+  "admission": "free",
+  "headroom": null,
+  "pack_memory_by": "request",
+  "rows": [
+    {
+      "mode": "kuberina_phase1",
+      "budget_s": "-",
+      "status": "FEASIBLE",
+      "placed_pods": 2722,
+      "unplaced_pods": 0,
+      "active_nodes": 540,
+      "placed_gpu": 152.0,
+      "wall_seconds": 0.1086,
+      "peak_rss_mb": 18.51,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "kuberina_ga",
+      "budget_s": "-",
+      "status": "FEASIBLE",
+      "placed_pods": 2722,
+      "unplaced_pods": 0,
+      "active_nodes": 516,
+      "placed_gpu": 152.0,
+      "wall_seconds": 57.4359,
+      "peak_rss_mb": 257.45,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 1.0,
+      "status": "UNKNOWN",
+      "placed_pods": 0,
+      "unplaced_pods": 2722,
+      "active_nodes": 0,
+      "placed_gpu": 0,
+      "wall_seconds": 3.2035,
+      "peak_rss_mb": 380.49,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 30.0,
+      "status": "FEASIBLE",
+      "placed_pods": 2586,
+      "unplaced_pods": 136,
+      "active_nodes": 299,
+      "placed_gpu": 86.0,
+      "wall_seconds": 31.0271,
+      "peak_rss_mb": 742.13,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 300.0,
+      "status": "FEASIBLE",
+      "placed_pods": 2722,
+      "unplaced_pods": 0,
+      "active_nodes": 274,
+      "placed_gpu": 152.0,
+      "wall_seconds": 244.1007,
+      "peak_rss_mb": 985.02,
+      "mip_gap_pct": null
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+irina_mono_probe exit_code=1

@@ -1,0 +1,87 @@
+{
+  "nodes": 50,
+  "pods": 501,
+  "groups": 0,
+  "threads": 8,
+  "admission": "free",
+  "headroom": null,
+  "pack_memory_by": "request",
+  "rows": [
+    {
+      "mode": "kuberina_phase1",
+      "budget_s": "-",
+      "status": "FEASIBLE",
+      "placed_pods": 331,
+      "unplaced_pods": 170,
+      "active_nodes": 50,
+      "placed_gpu": 253.16,
+      "wall_seconds": 0.0583,
+      "peak_rss_mb": 4.82,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "kuberina_ga",
+      "budget_s": "-",
+      "status": "FEASIBLE",
+      "placed_pods": 357,
+      "unplaced_pods": 144,
+      "active_nodes": 50,
+      "placed_gpu": 258.12,
+      "wall_seconds": 14.8856,
+      "peak_rss_mb": 29.89,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_monolithic",
+      "budget_s": 1.0,
+      "status": "UNKNOWN",
+      "placed_pods": 0,
+      "unplaced_pods": 501,
+      "active_nodes": 0,
+      "placed_gpu": 0,
+      "wall_seconds": 1.1396,
+      "peak_rss_mb": 283.48,
+      "mip_gap_pct": null,
+      "num_vars": 70438,
+      "num_constraints": 34690
+    },
+    {
+      "mode": "cpsat_monolithic",
+      "budget_s": 30.0,
+      "status": "FEASIBLE",
+      "placed_pods": 348,
+      "unplaced_pods": 153,
+      "active_nodes": 50,
+      "placed_gpu": 255.12,
+      "wall_seconds": 30.1418,
+      "peak_rss_mb": 1918.52,
+      "mip_gap_pct": 4.7592,
+      "num_vars": 70438,
+      "num_constraints": 34690
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 1.0,
+      "status": "FEASIBLE",
+      "placed_pods": 232,
+      "unplaced_pods": 269,
+      "active_nodes": 34,
+      "placed_gpu": 151.17,
+      "wall_seconds": 0.8856,
+      "peak_rss_mb": 246.57,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 30.0,
+      "status": "FEASIBLE",
+      "placed_pods": 388,
+      "unplaced_pods": 113,
+      "active_nodes": 50,
+      "placed_gpu": 254.85,
+      "wall_seconds": 22.6412,
+      "peak_rss_mb": 333.25,
+      "mip_gap_pct": null
+    }
+  ]
+}

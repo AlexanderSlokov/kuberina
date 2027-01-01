@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **OR-Tools `CP-SAT` and `POP + CP-SAT` offline baseline suite (`B-4` partial,
+  `bench/cpsat/`, `Makefile`, `bench/README.md`,
+  `docs/references/sessions/2027-01-01-b4-cpsat-baselines.md`).** Added symmetry-broken
+  monolithic `CP-SAT` (with whole-GPU vs fractional-GPU card decomposition, compact
+  declaration-level anti-affinity, `--hint-blueprint`, and `--verify-blueprint`) and
+  wave-budgeted `POP + CP-SAT` (with `prior_assignment` gang locking and residual size
+  guards), isolated subprocess RSS tracking, and `1 s–300 s` measurements across
+  5-seed `sub50`, `sub100`, gang-enabled MSC Irina (`620` nodes, `2,722` Pods), and full
+  Alibaba `seed 42` (`1,213` nodes, `6,212` GPUs, `10,866` Pods).
 - **Per-node memory `requests`-vs-`usage` divergence in `kuberina check --html` (`K-1`,
   `cli/internal/check/divergence.go`, `cli/internal/check/html.go`).** Added a per-node
   `requests`-vs-`usage` divergence display alongside the utilization heatmap in

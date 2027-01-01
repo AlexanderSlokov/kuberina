@@ -1,0 +1,32 @@
+{
+  "mode": "monolithic",
+  "feasible": true,
+  "placed_pods": 357,
+  "unplaced_pods": 144,
+  "active_nodes": 50,
+  "placed_gpu": 258.12,
+  "total_gpu_capacity": 259.0,
+  "build_seconds": 0.5841,
+  "num_vars": 70438,
+  "num_constraints": 59670,
+  "outcome": {
+    "status": "OPTIMAL",
+    "feasible": true,
+    "optimal": true,
+    "objective": 4637114676.0,
+    "best_bound": 4637114676.0,
+    "mip_gap_pct": 0.0,
+    "wall_seconds": 0.2877,
+    "num_booleans": 57,
+    "num_branches": 329,
+    "num_conflicts": 54,
+    "peak_rss_mb": 227.87,
+    "trajectory": [
+      {
+        "elapsed_seconds": 0.2805,
+        "objective": 4637114676.0,
+        "best_bound": 4637114676.0
+      }
+    ]
+  }
+}

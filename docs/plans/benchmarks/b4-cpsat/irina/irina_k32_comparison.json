@@ -1,0 +1,35 @@
+{
+  "nodes": 620,
+  "pods": 2722,
+  "groups": 4,
+  "threads": 8,
+  "admission": "free",
+  "headroom": null,
+  "pack_memory_by": "request",
+  "rows": [
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 1.0,
+      "status": "FEASIBLE",
+      "placed_pods": 223,
+      "unplaced_pods": 2499,
+      "active_nodes": 26,
+      "placed_gpu": 10.0,
+      "wall_seconds": 2.2574,
+      "peak_rss_mb": 219.18,
+      "mip_gap_pct": null
+    },
+    {
+      "mode": "cpsat_pop",
+      "budget_s": 30.0,
+      "status": "FEASIBLE",
+      "placed_pods": 2722,
+      "unplaced_pods": 0,
+      "active_nodes": 315,
+      "placed_gpu": 152.0,
+      "wall_seconds": 30.0666,
+      "peak_rss_mb": 307.63,
+      "mip_gap_pct": null
+    }
+  ]
+}

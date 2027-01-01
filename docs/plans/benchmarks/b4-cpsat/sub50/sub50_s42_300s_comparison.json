@@ -1,0 +1,25 @@
+{
+  "nodes": 50,
+  "pods": 501,
+  "groups": 0,
+  "threads": 8,
+  "admission": "free",
+  "headroom": null,
+  "pack_memory_by": "request",
+  "rows": [
+    {
+      "mode": "cpsat_monolithic",
+      "budget_s": 300.0,
+      "status": "FEASIBLE",
+      "placed_pods": 371,
+      "unplaced_pods": 130,
+      "active_nodes": 50,
+      "placed_gpu": 257.74,
+      "wall_seconds": 300.1736,
+      "peak_rss_mb": 4116.3,
+      "mip_gap_pct": 1.5983,
+      "num_vars": 70438,
+      "num_constraints": 34690
+    }
+  ]
+}
