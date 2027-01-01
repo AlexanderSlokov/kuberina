@@ -120,9 +120,7 @@ func EvaluateMemoryLimits(
 }
 
 func sumNodeMemoryLimits(
-	nodes []EffectiveNode,
-	pods []UnrolledPod,
-	solution map[string]string,
+	nodes []EffectiveNode, pods []UnrolledPod, solution map[string]string,
 ) (map[string]float64, map[string]bool) {
 	nodeMap := indexNodesByName(nodes)
 	podMap := indexPodsByID(pods)
@@ -176,9 +174,7 @@ func nodeMemoryLimitEntry(node EffectiveNode, limits float64) ir.NodeMemoryLimit
 }
 
 func verifyBlueprintMemoryLimits(
-	nodes []EffectiveNode,
-	computed map[string]ir.NodeMemoryLimits,
-	bpLimits map[string]ir.NodeMemoryLimits,
+	nodes []EffectiveNode, computed, bpLimits map[string]ir.NodeMemoryLimits,
 ) []string {
 	if len(bpLimits) == 0 {
 		return nil
@@ -189,6 +185,11 @@ func verifyBlueprintMemoryLimits(
 		unconstrained := math.IsInf(nodeMap[name].Capacity[ir.DimRAM], 1)
 		problems = append(problems, compareNodeMemoryLimit(name, computed[name], bpLimits, unconstrained)...)
 	}
+	return append(problems, unknownLimitNodeProblems(computed, bpLimits)...)
+}
+
+func unknownLimitNodeProblems(computed, bpLimits map[string]ir.NodeMemoryLimits) []string {
+	var problems []string
 	for _, name := range sortedLimitKeys(bpLimits) {
 		if _, ok := computed[name]; !ok {
 			problems = append(problems, fmt.Sprintf("memoryLimits contains inactive or unknown node %s", name))
@@ -198,15 +199,18 @@ func verifyBlueprintMemoryLimits(
 }
 
 func compareNodeMemoryLimit(
-	name string,
-	want ir.NodeMemoryLimits,
-	bpLimits map[string]ir.NodeMemoryLimits,
-	ramUnconstrained bool,
+	name string, want ir.NodeMemoryLimits, bpLimits map[string]ir.NodeMemoryLimits, ramUnconstrained bool,
 ) []string {
 	got, ok := bpLimits[name]
 	if !ok {
 		return []string{fmt.Sprintf("memoryLimits is missing active node %s", name)}
 	}
+	return collectMemoryLimitDiffs(name, got, want, ramUnconstrained)
+}
+
+func collectMemoryLimitDiffs(
+	name string, got, want ir.NodeMemoryLimits, ramUnconstrained bool,
+) []string {
 	var problems []string
 	if math.Abs(got.Limits-want.Limits) > memoryLimitsTolerance {
 		problems = append(problems, fmt.Sprintf("memoryLimits[%s].limits is %g; expected %g", name, got.Limits, want.Limits))

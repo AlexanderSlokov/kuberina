@@ -298,3 +298,64 @@ func assertFormattedReportContains(t *testing.T, report *Report, wants []string)
 		}
 	}
 }
+
+func TestResolveGroupsAndEvaluateRejectNodeSelectorConflict(t *testing.T) {
+	pods := []UnrolledPod{
+		{Identity: "ml/worker-0000", Declaration: "ml/worker", NodeSelector: map[string]string{"pool": "slow"}},
+		{Identity: "ml/worker-0001", Declaration: "ml/worker", NodeSelector: map[string]string{"pool": "slow"}},
+	}
+	groups := []ir.Group{{Name: "train", Members: []string{"ml/worker"}, NodeSelector: map[string]string{"pool": "fast"}}}
+	_, err := ResolveGroups(pods, groups)
+	assertSelectorConflictError(t, err)
+
+	compat := []UnrolledPod{
+		{Identity: "ml/worker-0000", Declaration: "ml/worker", NodeSelector: map[string]string{"pool": "fast", "disk": "nvme"}},
+	}
+	if _, err := ResolveGroups(compat, groups); err != nil {
+		t.Fatalf("compatible selector should pass, got %v", err)
+	}
+	assertEvaluateConflictWhenUnplaced(t)
+}
+
+const gangConflictWorkloadsYAML = `apiVersion: kuberina.io/v1
+kind: Workloads
+namespaces:
+  ml:
+    - name: worker
+      replicas: 2
+      requests: { cpu: 2, ram: 4Gi }
+      nodeSelector: { pool: slow }
+groups:
+  - name: train
+    members: ["ml/worker"]
+    min_members: 2
+    nodeSelector: { pool: fast }
+`
+
+const gangConflictBlueprintYAML = `apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata: { feasible: true, pods: 0, activeNodes: 0, admission: free, unplaced: 2 }
+solution: {}
+unplaced:
+  - ml/worker-0000
+  - ml/worker-0001
+`
+
+func assertEvaluateConflictWhenUnplaced(t *testing.T) {
+	t.Helper()
+	infra, wl, bp := parseFixture(t, gangEvalInfraYAML, gangConflictWorkloadsYAML, gangConflictBlueprintYAML)
+	_, err := Evaluate(infra, wl, bp)
+	assertSelectorConflictError(t, err)
+}
+
+func assertSelectorConflictError(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected nodeSelector conflict error, got nil")
+	}
+	for _, token := range []string{"ml/worker-0000", "train", "pool", "slow", "fast"} {
+		if !strings.Contains(err.Error(), token) {
+			t.Fatalf("error %q missing %q", err.Error(), token)
+		}
+	}
+}

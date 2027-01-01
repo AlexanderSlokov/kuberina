@@ -29,10 +29,11 @@ type placedMember struct {
 //	resolved, err := check.ResolveGroups(pods, workloads.Groups)
 func ResolveGroups(pods []UnrolledPod, groups []ir.Group) ([]ResolvedGroup, error) {
 	declPods := indexDeclarationPods(pods)
+	podMap := indexPodsByID(pods)
 	explicitNames := make(map[string]struct{}, len(groups))
 	podOwner := make(map[string]string)
 
-	resolved, err := resolveExplicitGroups(groups, declPods, explicitNames, podOwner)
+	resolved, err := resolveExplicitGroups(groups, declPods, podMap, explicitNames, podOwner)
 	if err != nil {
 		return nil, err
 	}
@@ -58,14 +59,12 @@ func indexDeclarationPods(pods []UnrolledPod) map[string][]string {
 }
 
 func resolveExplicitGroups(
-	groups []ir.Group,
-	declPods map[string][]string,
-	explicitNames map[string]struct{},
-	podOwner map[string]string,
+	groups []ir.Group, declPods map[string][]string,
+	podMap map[string]UnrolledPod, explicitNames map[string]struct{}, podOwner map[string]string,
 ) ([]ResolvedGroup, error) {
 	resolved := make([]ResolvedGroup, 0, len(groups))
 	for i, group := range groups {
-		one, err := resolveOneExplicitGroup(i, group, declPods, explicitNames, podOwner)
+		one, err := resolveOneExplicitGroup(i, group, declPods, podMap, explicitNames, podOwner)
 		if err != nil {
 			return nil, err
 		}
@@ -75,25 +74,14 @@ func resolveExplicitGroups(
 }
 
 func resolveOneExplicitGroup(
-	idx int,
-	group ir.Group,
-	declPods map[string][]string,
-	explicitNames map[string]struct{},
-	podOwner map[string]string,
+	idx int, group ir.Group, declPods map[string][]string,
+	podMap map[string]UnrolledPod, explicitNames map[string]struct{}, podOwner map[string]string,
 ) (ResolvedGroup, error) {
-	if group.Name == "" {
-		return ResolvedGroup{}, fmt.Errorf("group at index %d has empty name; expected a non-empty group name", idx)
-	}
-	if _, dup := explicitNames[group.Name]; dup {
-		return ResolvedGroup{}, fmt.Errorf("group %q is declared more than once; expected unique group names", group.Name)
-	}
-	explicitNames[group.Name] = struct{}{}
-
-	podIDs, err := resolveGroupMembers(group, declPods)
-	if err != nil {
+	if err := validateExplicitGroupIdentity(idx, group.Name, explicitNames); err != nil {
 		return ResolvedGroup{}, err
 	}
-	if err := claimGroupPods(group.Name, podIDs, podOwner); err != nil {
+	podIDs, err := resolveClaimedMembers(group, declPods, podMap, podOwner)
+	if err != nil {
 		return ResolvedGroup{}, err
 	}
 	minMembers, err := resolveMinMembers(group.Name, group.MinMembers, len(podIDs))
@@ -101,12 +89,73 @@ func resolveOneExplicitGroup(
 		return ResolvedGroup{}, err
 	}
 	return ResolvedGroup{
-		Name:         group.Name,
-		PodIDs:       podIDs,
-		MinMembers:   minMembers,
-		Colocate:     group.Colocate,
-		NodeSelector: group.NodeSelector,
+		Name: group.Name, PodIDs: podIDs, MinMembers: minMembers,
+		Colocate: group.Colocate, NodeSelector: group.NodeSelector,
 	}, nil
+}
+
+func validateExplicitGroupIdentity(idx int, name string, explicitNames map[string]struct{}) error {
+	if name == "" {
+		return fmt.Errorf("group at index %d has empty name; expected a non-empty group name", idx)
+	}
+	if _, dup := explicitNames[name]; dup {
+		return fmt.Errorf("group %q is declared more than once; expected unique group names", name)
+	}
+	explicitNames[name] = struct{}{}
+	return nil
+}
+
+func resolveClaimedMembers(
+	group ir.Group, declPods map[string][]string,
+	podMap map[string]UnrolledPod, podOwner map[string]string,
+) ([]string, error) {
+	podIDs, err := resolveGroupMembers(group, declPods)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateGroupNodeSelectors(group, podIDs, podMap); err != nil {
+		return nil, err
+	}
+	if err := claimGroupPods(group.Name, podIDs, podOwner); err != nil {
+		return nil, err
+	}
+	return podIDs, nil
+}
+
+func validateGroupNodeSelectors(group ir.Group, podIDs []string, podMap map[string]UnrolledPod) error {
+	if len(group.NodeSelector) == 0 {
+		return nil
+	}
+	keys := sortedSelectorKeys(group.NodeSelector)
+	for _, id := range podIDs {
+		if err := validatePodGroupSelector(group, podMap[id], keys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePodGroupSelector(group ir.Group, pod UnrolledPod, keys []string) error {
+	for _, k := range keys {
+		want := group.NodeSelector[k]
+		got, has := pod.NodeSelector[k]
+		if has && got != want {
+			return fmt.Errorf(
+				"Pod %q conflicts with group %q on nodeSelector %q: Pod has %q; expected %q",
+				pod.Identity, group.Name, k, got, want,
+			)
+		}
+	}
+	return nil
+}
+
+func sortedSelectorKeys(selector map[string]string) []string {
+	keys := make([]string, 0, len(selector))
+	for k := range selector {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func resolveGroupMembers(group ir.Group, declPods map[string][]string) ([]string, error) {
@@ -161,9 +210,7 @@ func resolveMinMembers(groupName string, minMembers, memberCount int) (int, erro
 }
 
 func resolveInlineGroups(
-	pods []UnrolledPod,
-	explicitNames map[string]struct{},
-	podOwner map[string]string,
+	pods []UnrolledPod, explicitNames map[string]struct{}, podOwner map[string]string,
 ) ([]ResolvedGroup, error) {
 	inlineMembers := make(map[string][]string)
 	for _, pod := range pods {
@@ -171,33 +218,26 @@ func resolveInlineGroups(
 			return nil, err
 		}
 	}
+	return buildInlineResolvedGroups(inlineMembers), nil
+}
+
+func buildInlineResolvedGroups(inlineMembers map[string][]string) []ResolvedGroup {
 	resolved := make([]ResolvedGroup, 0, len(inlineMembers))
 	for name, podIDs := range inlineMembers {
-		resolved = append(resolved, ResolvedGroup{
-			Name:       name,
-			PodIDs:     podIDs,
-			MinMembers: len(podIDs),
-		})
+		resolved = append(resolved, ResolvedGroup{Name: name, PodIDs: podIDs, MinMembers: len(podIDs)})
 	}
-	return resolved, nil
+	return resolved
 }
 
 func registerInlinePod(
-	pod UnrolledPod,
-	explicitNames map[string]struct{},
-	podOwner map[string]string,
-	inlineMembers map[string][]string,
+	pod UnrolledPod, explicitNames map[string]struct{},
+	podOwner map[string]string, inlineMembers map[string][]string,
 ) error {
 	if pod.Gang == "" {
 		return nil
 	}
 	if owner, owned := podOwner[pod.Identity]; owned {
-		if owner != pod.Gang {
-			return fmt.Errorf(
-				"Pod %q is claimed by both group %q and inline gang %q; expected at most one group per Pod",
-				pod.Identity, owner, pod.Gang)
-		}
-		return nil
+		return validateInlineOwner(pod, owner)
 	}
 	// Explicit groups: wins over shorthand of the same name so defaults do not overwrite it.
 	if _, shadowed := explicitNames[pod.Gang]; shadowed {
@@ -206,6 +246,15 @@ func registerInlinePod(
 	podOwner[pod.Identity] = pod.Gang
 	inlineMembers[pod.Gang] = append(inlineMembers[pod.Gang], pod.Identity)
 	return nil
+}
+
+func validateInlineOwner(pod UnrolledPod, owner string) error {
+	if owner == pod.Gang {
+		return nil
+	}
+	return fmt.Errorf(
+		"Pod %q is claimed by both group %q and inline gang %q; expected at most one group per Pod",
+		pod.Identity, owner, pod.Gang)
 }
 
 // VerifyGangs checks min_members, colocate, and group nodeSelector rules per ir-v1.md §3.2.

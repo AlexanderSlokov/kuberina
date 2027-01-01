@@ -267,3 +267,45 @@ fn help_text_for_headroom_mentions_growth_and_oom_kills() {
     );
     assert!(help.contains("--pack-memory-by"), "{help}");
 }
+
+#[test]
+fn omitted_node_ram_is_unconstrained_and_reports_zero_allocatable_limit() {
+    let infra = r#"
+apiVersion: kuberina.io/v1
+kind: Infrastructure
+nodes:
+  - name: node-a
+    allocatable:
+      cpu: 16
+"#;
+    let workloads = r#"
+apiVersion: kuberina.io/v1
+kind: Workloads
+namespaces:
+  apps:
+    - name: worker
+      requests:
+        cpu: 1
+        ram: 8Gi
+      limits:
+        ram: 4Gi
+"#;
+    let res = run_engine("omitted-ram", infra, workloads, &["--no-ga"]);
+    assert_eq!(res.code, Some(0), "{}", res.stderr);
+    assert!(
+        !res.stdout.contains("179769"),
+        "stdout printed f64::MAX:\n{}",
+        res.stdout
+    );
+    assert!(
+        !res.stdout.contains("overcommitted on memory limits"),
+        "{}",
+        res.stdout
+    );
+    let bp = res.blueprint.expect("blueprint written");
+    assert!(bp.contains("feasible: true\n"), "{bp}");
+    assert!(
+        bp.contains("memoryLimits:\n  node-a:\n    limits: 4\n    allocatable: 0\n    overcommitted: false\n"),
+        "{bp}"
+    );
+}

@@ -48,11 +48,7 @@ pub fn devices_fit_group(
         return true;
     }
     let mut trial = devices.demands_on(node_idx).to_vec();
-    for &pod_idx in members {
-        if let Some(demand) = device_demand(&pods[pod_idx]) {
-            trial.push(demand);
-        }
-    }
+    trial.extend(members.iter().filter_map(|&p| device_demand(&pods[p])));
     unplaced_device_milli(device_count, &trial) == 0
 }
 
@@ -239,28 +235,57 @@ pub fn place_colocate_prefix(
         return;
     }
     *handled = true;
+    if let Some(node_idx) = best_prefix_group_node(members, pods, nodes, allowed, scale, state) {
+        commit_prefix_group(members, node_idx, pods, state);
+    }
+}
+
+fn best_prefix_group_node(
+    members: &[usize],
+    pods: &[Pod],
+    nodes: &[Node],
+    allowed: &[usize],
+    scale: ResourceVector,
+    state: &PrefixState,
+) -> Option<usize> {
     let total = combined_demand(pods, members);
-    let best = allowed
+    allowed
         .iter()
         .copied()
-        .filter(|&n| {
-            fits_group_raw(
-                pods,
-                members,
-                &nodes[n],
-                n,
-                state.residual[n],
-                &state.ledger,
-            )
-        })
-        .max_by(|&a, &b| {
-            let sa = alignment_score(total, state.residual[a], state.used[a], scale);
-            let sb = alignment_score(total, state.residual[b], state.used[b], scale);
-            sa.total_cmp(&sb).then_with(|| b.cmp(&a))
-        });
-    let Some(node_idx) = best else {
-        return;
-    };
+        .filter(|&n| prefix_group_fits(members, pods, nodes, n, state))
+        .max_by(|&a, &b| compare_prefix_nodes(a, b, total, scale, state))
+}
+
+fn prefix_group_fits(
+    members: &[usize],
+    pods: &[Pod],
+    nodes: &[Node],
+    n: usize,
+    state: &PrefixState,
+) -> bool {
+    fits_group_raw(
+        pods,
+        members,
+        &nodes[n],
+        n,
+        state.residual[n],
+        &state.ledger,
+    )
+}
+
+fn compare_prefix_nodes(
+    a: usize,
+    b: usize,
+    total: ResourceVector,
+    scale: ResourceVector,
+    state: &PrefixState,
+) -> std::cmp::Ordering {
+    let sa = alignment_score(total, state.residual[a], state.used[a], scale);
+    let sb = alignment_score(total, state.residual[b], state.used[b], scale);
+    sa.total_cmp(&sb).then_with(|| b.cmp(&a))
+}
+
+fn commit_prefix_group(members: &[usize], node_idx: usize, pods: &[Pod], state: &mut PrefixState) {
     for &pod_idx in members {
         state.assignment[pod_idx] = node_idx;
         state.residual[node_idx] = state.residual[node_idx].subtract(pods[pod_idx].requests);
@@ -286,16 +311,18 @@ pub fn place_colocate_overload(
     }
     *handled = true;
     let total = combined_demand(pods, members);
-    let Some((node_idx, chosen_devs)) = best_overload_group_node(
-        members,
-        pods,
-        nodes,
-        total,
-        &state.residual,
-        &state.free_devs,
-    ) else {
-        return;
-    };
+    if let Some((node_idx, devs)) = best_overload_group_node(members, pods, nodes, total, state) {
+        commit_overload_group(members, node_idx, total, devs, state);
+    }
+}
+
+fn commit_overload_group(
+    members: &[usize],
+    node_idx: usize,
+    total: ResourceVector,
+    chosen_devs: Vec<u32>,
+    state: &mut OverloadState,
+) {
     for &pod_idx in members {
         state.assignment[pod_idx] = node_idx;
     }
@@ -308,30 +335,34 @@ fn best_overload_group_node(
     pods: &[Pod],
     nodes: &[Node],
     total: ResourceVector,
-    residual: &[ResourceVector],
-    free_devs: &[Vec<u32>],
+    state: &OverloadState,
 ) -> Option<(usize, Vec<u32>)> {
-    let mut best: Option<(u32, f64, usize, Vec<u32>)> = None;
-    for (node_idx, node) in nodes.iter().enumerate() {
-        if !all_selectors_match(pods, members, node) || !residual[node_idx].fits(total) {
-            continue;
-        }
-        let Some((dev_rem, trial)) = try_group_devices(members, pods, &free_devs[node_idx]) else {
-            continue;
-        };
-        let cpu_rem = residual[node_idx].cpu - total.cpu;
-        let tighter = best.as_ref().is_none_or(|&(bd, bc, bi, _)| {
-            dev_rem
-                .cmp(&bd)
-                .then_with(|| cpu_rem.total_cmp(&bc))
-                .then_with(|| node_idx.cmp(&bi))
-                .is_lt()
-        });
-        if tighter {
-            best = Some((dev_rem, cpu_rem, node_idx, trial));
-        }
+    nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, node)| eval_overload_group_node(members, pods, node, idx, total, state))
+        .min_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        })
+        .map(|(_, _, idx, devs)| (idx, devs))
+}
+
+fn eval_overload_group_node(
+    members: &[usize],
+    pods: &[Pod],
+    node: &Node,
+    node_idx: usize,
+    total: ResourceVector,
+    state: &OverloadState,
+) -> Option<(u32, f64, usize, Vec<u32>)> {
+    if !all_selectors_match(pods, members, node) || !state.residual[node_idx].fits(total) {
+        return None;
     }
-    best.map(|(_, _, idx, devs)| (idx, devs))
+    let (dev_rem, trial) = try_group_devices(members, pods, &state.free_devs[node_idx])?;
+    let cpu_rem = state.residual[node_idx].cpu - total.cpu;
+    Some((dev_rem, cpu_rem, node_idx, trial))
 }
 
 fn try_group_devices(
@@ -371,7 +402,17 @@ pub fn rollback_overload_if_needed(
     if !rollback_infeasible_groups(&mut packing, groups) {
         return;
     }
-    let group_of = pod_group_index(pods.len(), groups);
+    refill_non_group_overload(&mut packing, pods.len(), groups, order);
+    assignment.copy_from_slice(&packing.into_assignment());
+}
+
+fn refill_non_group_overload(
+    packing: &mut Packing,
+    num_pods: usize,
+    groups: &[PodGroup],
+    order: &[usize],
+) {
+    let group_of = pod_group_index(num_pods, groups);
     for &pod_idx in order {
         if group_of[pod_idx].is_some() || packing.node_of(pod_idx) != UNPLACED {
             continue;
@@ -380,7 +421,6 @@ pub fn rollback_overload_if_needed(
             packing.place(pod_idx, node_idx);
         }
     }
-    assignment.copy_from_slice(&packing.into_assignment());
 }
 
 #[cfg(test)]

@@ -52,37 +52,61 @@ pub fn classify_with_groups(
     free_admission: bool,
     headroom: Option<f64>,
 ) -> Verdict {
-    let real_over = compute_overflow_by_dimension(&best.assignment, pods, net_nodes);
-    let selector_violations = compute_selector_violations(&best.assignment, pods, net_nodes);
-    let real_loads = compute_node_loads(&best.assignment, pods, net_nodes.len());
-    let gang_penalty = evaluate_gang_penalty(
-        &best.assignment,
-        &real_loads,
-        pods,
-        net_nodes,
-        groups,
-        free_admission,
-    )
-    .max(if groups.is_empty() {
-        best.scorecard.gang_penalty
-    } else {
-        0.0
-    });
-    if total_of(&real_over) > 1e-9 || selector_violations > 0 || gang_penalty > 1e-9 {
-        return Verdict::Infeasible {
-            over: real_over,
+    if let Some(verdict) = check_infeasible(best, pods, net_nodes, groups, free_admission) {
+        return verdict;
+    }
+    check_reserve(best, pods, planning_nodes, headroom)
+}
+
+fn check_infeasible(
+    best: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    free: bool,
+) -> Option<Verdict> {
+    let over = compute_overflow_by_dimension(&best.assignment, pods, nodes);
+    let selector_violations = compute_selector_violations(&best.assignment, pods, nodes);
+    let gang_penalty = effective_gang_penalty(best, pods, nodes, groups, free);
+    if total_of(&over) > 1e-9 || selector_violations > 0 || gang_penalty > 1e-9 {
+        return Some(Verdict::Infeasible {
+            over,
             selector_violations,
             gang_penalty,
-        };
+        });
     }
+    None
+}
+
+fn effective_gang_penalty(
+    best: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    free: bool,
+) -> f64 {
+    let loads = compute_node_loads(&best.assignment, pods, nodes.len());
+    let computed = evaluate_gang_penalty(&best.assignment, &loads, pods, nodes, groups, free);
+    if groups.is_empty() {
+        return computed.max(best.scorecard.gang_penalty);
+    }
+    computed
+}
+
+fn check_reserve(
+    best: &Blueprint,
+    pods: &[Pod],
+    planning_nodes: &[Node],
+    headroom: Option<f64>,
+) -> Verdict {
     let Some(pct) = headroom else {
         return Verdict::Feasible;
     };
-    let reserved_over = compute_overflow_by_dimension(&best.assignment, pods, planning_nodes);
-    if total_of(&reserved_over) > 1e-9 {
+    let over = compute_overflow_by_dimension(&best.assignment, pods, planning_nodes);
+    if total_of(&over) > 1e-9 {
         return Verdict::ReserveNotMet {
             headroom: pct,
-            over: reserved_over,
+            over,
         };
     }
     Verdict::Feasible

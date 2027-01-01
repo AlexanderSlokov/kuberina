@@ -288,3 +288,85 @@ solution:
 		t.Fatalf("expected RAM overflow of 2 under blueprint packMemoryBy: usage-p99, got %v", report.CapacityOverflow[ir.DimRAM])
 	}
 }
+
+const inOrderLimitInfraYAML = `apiVersion: kuberina.io/v1
+kind: Infrastructure
+nodes:
+  - name: n1
+    allocatable: { cpu: 8, ram: 12Gi }
+`
+
+const inOrderLimitBlueprintYAML = `apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 2
+  activeNodes: 1
+  admission: in-order
+  unplaced: 1
+solution:
+  app/a-0: n1
+  app/c-0: n1
+unplaced:
+  - app/b-0
+`
+
+func TestInOrderAdmissionRespectsPackMemoryByLimit(t *testing.T) {
+	assertInOrderLimitCaseA(t, inOrderLimitInfraYAML, inOrderLimitBlueprintYAML)
+	assertInOrderLimitCaseB(t, inOrderLimitInfraYAML, inOrderLimitBlueprintYAML)
+}
+
+func assertInOrderLimitCaseA(t *testing.T, infraYAML, bpYAML string) {
+	t.Helper()
+	wlYAML := inOrderLimitWorkloadsYAML("10Gi")
+	infra, wl, bp := parseFixture(t, infraYAML, wlYAML, bpYAML)
+	limitReport, err := EvaluateWithOptions(infra, wl, bp, CheckOptions{PackMemoryBy: PackMemoryLimit})
+	if err != nil {
+		t.Fatalf("EvaluateWithOptions limit: %v", err)
+	}
+	if limitReport.HasHardViolations() || len(limitReport.InOrderViolations) != 0 {
+		t.Fatalf("expected 0 InOrderViolations under limit mode, got %+v", limitReport.InOrderViolations)
+	}
+	reqReport, err := EvaluateWithOptions(infra, wl, bp, CheckOptions{PackMemoryBy: PackMemoryRequest})
+	if err != nil {
+		t.Fatalf("EvaluateWithOptions request: %v", err)
+	}
+	if len(reqReport.InOrderViolations) != 1 || reqReport.InOrderViolations[0].Unplaced != "app/b-0" {
+		t.Fatalf("expected request mode to flag app/b-0 -> app/c-0, got %+v", reqReport.InOrderViolations)
+	}
+}
+
+func assertInOrderLimitCaseB(t *testing.T, infraYAML, bpYAML string) {
+	t.Helper()
+	wlYAML := inOrderLimitWorkloadsYAML("8Gi")
+	infra, wl, bp := parseFixture(t, infraYAML, wlYAML, bpYAML)
+	report, err := EvaluateWithOptions(infra, wl, bp, CheckOptions{PackMemoryBy: PackMemoryLimit})
+	if err != nil {
+		t.Fatalf("EvaluateWithOptions limit: %v", err)
+	}
+	if len(report.InOrderViolations) != 1 ||
+		report.InOrderViolations[0].Unplaced != "app/b-0" ||
+		report.InOrderViolations[0].Later != "app/c-0" {
+		t.Fatalf("expected app/b-0 -> app/c-0 under limit mode, got %+v", report.InOrderViolations)
+	}
+}
+
+func inOrderLimitWorkloadsYAML(bLimitRAM string) string {
+	return `apiVersion: kuberina.io/v1
+kind: Workloads
+namespaces:
+  app:
+    - name: a
+      requests: { cpu: 1, ram: 4Gi }
+      limits: { ram: 4Gi }
+      arrival: 1
+    - name: b
+      requests: { cpu: 1, ram: 4Gi }
+      limits: { ram: ` + bLimitRAM + ` }
+      arrival: 2
+    - name: c
+      requests: { cpu: 1, ram: 4Gi }
+      limits: { ram: 4Gi }
+      arrival: 3
+`
+}

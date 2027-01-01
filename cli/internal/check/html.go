@@ -194,35 +194,33 @@ func divergenceBarWidth(request, usage float64) string {
 }
 
 func buildNodeCard(node EffectiveNode, load *NodeLoad) htmlNodeCard {
-	used := ir.Vector8D{}
+	used, pods, tier := extractNodeLoadDetails(node, load)
+	cpuPct := utilizationPct(used[ir.DimCPU], node.Capacity[ir.DimCPU])
+	ramPct := utilizationPct(used[ir.DimRAM], node.Capacity[ir.DimRAM])
+	cpuColor := pctColor(cpuPct)
+	return htmlNodeCard{
+		Name: node.Name, Tier: tier,
+		CPUUsed: fmt.Sprintf("%.1f", used[ir.DimCPU]), CPUCap: formatCap(node.Capacity[ir.DimCPU], "%.1f"),
+		CPUPct: fmt.Sprintf("%.0f", cpuPct), CPUBarWidth: fmt.Sprintf("%.1f", math.Min(100, cpuPct)),
+		CPUColor: cpuColor, RAMUsed: fmt.Sprintf("%.1f", used[ir.DimRAM]),
+		RAMCap: formatCap(node.Capacity[ir.DimRAM], "%.1f"), RAMColor: pctColor(ramPct),
+		GPUUsed: fmt.Sprintf("%.0f", used[ir.DimGPU]), GPUCap: formatCap(node.Capacity[ir.DimGPU], "%.0f"),
+		CardBg: rgbaTint(cpuColor, cpuPct), Pods: pods,
+	}
+}
+
+func extractNodeLoadDetails(node EffectiveNode, load *NodeLoad) (ir.Vector8D, []string, string) {
+	var used ir.Vector8D
 	var pods []string
 	if load != nil {
 		used = load.Used
 		pods = load.Pods
 	}
-	cpuPct := utilizationPct(used[ir.DimCPU], node.Capacity[ir.DimCPU])
-	ramPct := utilizationPct(used[ir.DimRAM], node.Capacity[ir.DimRAM])
-	cpuColor := pctColor(cpuPct)
 	tier := node.Labels["tier"]
 	if tier == "" {
 		tier = "unlabeled"
 	}
-	return htmlNodeCard{
-		Name:        node.Name,
-		Tier:        tier,
-		CPUUsed:     fmt.Sprintf("%.1f", used[ir.DimCPU]),
-		CPUCap:      formatCap(node.Capacity[ir.DimCPU], "%.1f"),
-		CPUPct:      fmt.Sprintf("%.0f", cpuPct),
-		CPUBarWidth: fmt.Sprintf("%.1f", math.Min(100, cpuPct)),
-		CPUColor:    cpuColor,
-		RAMUsed:     fmt.Sprintf("%.1f", used[ir.DimRAM]),
-		RAMCap:      formatCap(node.Capacity[ir.DimRAM], "%.1f"),
-		RAMColor:    pctColor(ramPct),
-		GPUUsed:     fmt.Sprintf("%.0f", used[ir.DimGPU]),
-		GPUCap:      formatCap(node.Capacity[ir.DimGPU], "%.0f"),
-		CardBg:      rgbaTint(cpuColor, cpuPct),
-		Pods:        pods,
-	}
+	return used, pods, tier
 }
 
 func utilizationPct(used, capVal float64) float64 {

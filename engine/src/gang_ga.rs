@@ -49,31 +49,45 @@ pub fn move_group_to_fitting_node(
     members: &[usize],
     rng: &mut StdRng,
 ) -> bool {
-    let placed: Vec<(usize, usize)> = members
-        .iter()
-        .filter_map(|&p| {
-            let n = packing.node_of(p);
-            (n != UNPLACED).then_some((p, n))
-        })
-        .collect();
+    let placed = placed_members(packing, members);
     if placed.is_empty() {
         return false;
     }
     let moved_pods: Vec<usize> = placed.iter().map(|&(p, _)| p).collect();
-    let all_same = placed.len() == members.len() && placed.iter().all(|&(_, n)| n == placed[0].1);
-    let exclude = if all_same { Some(placed[0].1) } else { None };
+    let exclude = same_node_if_full(&placed, members.len());
     remove_group_packing(packing, &moved_pods);
-    let candidates: Vec<usize> = fitting_group_nodes(packing, &moved_pods)
+    relocate_or_restore(packing, &moved_pods, &placed, exclude, rng)
+}
+
+fn placed_members(packing: &Packing, members: &[usize]) -> Vec<(usize, usize)> {
+    members
+        .iter()
+        .map(|&p| (p, packing.node_of(p)))
+        .filter(|&(_, n)| n != UNPLACED)
+        .collect()
+}
+
+fn same_node_if_full(placed: &[(usize, usize)], total: usize) -> Option<usize> {
+    let all_same = placed.len() == total && placed.iter().all(|&(_, n)| n == placed[0].1);
+    all_same.then_some(placed[0].1)
+}
+
+fn relocate_or_restore(
+    packing: &mut Packing,
+    moved_pods: &[usize],
+    placed: &[(usize, usize)],
+    exclude: Option<usize>,
+    rng: &mut StdRng,
+) -> bool {
+    let candidates: Vec<usize> = fitting_group_nodes(packing, moved_pods)
         .into_iter()
         .filter(|&n| Some(n) != exclude)
         .collect();
     if let Some(&target) = candidates.choose(rng) {
-        place_group_packing(packing, &moved_pods, target);
+        place_group_packing(packing, moved_pods, target);
         return true;
     }
-    for (p, n) in placed {
-        packing.place(p, n);
-    }
+    placed.iter().for_each(|&(p, n)| packing.place(p, n));
     false
 }
 
@@ -95,12 +109,18 @@ pub fn mutate_group_admission(
     }
     if packing.node_of(pod_idx) == UNPLACED {
         place_non_colocate_member(packing, pod_idx, group, rng);
-    } else if rng.random_bool(unplace_share) {
-        packing.remove(pod_idx);
-        let remaining = count_placed(packing, &group.pod_indices);
-        if remaining > 0 && remaining < group.min_members {
-            remove_group_packing(packing, &group.pod_indices);
-        }
+        return;
+    }
+    if rng.random_bool(unplace_share) {
+        unplace_non_colocate_member(packing, pod_idx, group);
+    }
+}
+
+fn unplace_non_colocate_member(packing: &mut Packing, pod_idx: usize, group: &PodGroup) {
+    packing.remove(pod_idx);
+    let remaining = count_placed(packing, &group.pod_indices);
+    if remaining > 0 && remaining < group.min_members {
+        remove_group_packing(packing, &group.pod_indices);
     }
 }
 
@@ -111,12 +131,21 @@ fn mutate_colocate_admission(
     unplace_share: f64,
     rng: &mut StdRng,
 ) {
-    if packing.node_of(pod_idx) != UNPLACED {
-        if rng.random_bool(unplace_share) {
-            remove_group_packing(packing, &group.pod_indices);
-        }
+    if packing.node_of(pod_idx) == UNPLACED {
+        place_colocate_member(packing, pod_idx, group, rng);
         return;
     }
+    if rng.random_bool(unplace_share) {
+        remove_group_packing(packing, &group.pod_indices);
+    }
+}
+
+fn place_colocate_member(
+    packing: &mut Packing,
+    pod_idx: usize,
+    group: &PodGroup,
+    rng: &mut StdRng,
+) {
     let placed_node = group
         .pod_indices
         .iter()
@@ -142,6 +171,18 @@ fn place_non_colocate_member(
         packing.place(pod_idx, n);
         newly_placed.push(pod_idx);
     }
+    fill_min_members(packing, group, &mut newly_placed, rng);
+    if count_placed(packing, &group.pod_indices) < group.min_members {
+        newly_placed.into_iter().for_each(|p| packing.remove(p));
+    }
+}
+
+fn fill_min_members(
+    packing: &mut Packing,
+    group: &PodGroup,
+    newly_placed: &mut Vec<usize>,
+    rng: &mut StdRng,
+) {
     for &m in &group.pod_indices {
         if count_placed(packing, &group.pod_indices) >= group.min_members {
             return;
@@ -151,11 +192,6 @@ fn place_non_colocate_member(
         {
             packing.place(m, n);
             newly_placed.push(m);
-        }
-    }
-    if count_placed(packing, &group.pod_indices) < group.min_members {
-        for p in newly_placed {
-            packing.remove(p);
         }
     }
 }
@@ -183,6 +219,18 @@ pub fn trade_non_group_pod(packing: &mut Packing, groups: &[PodGroup], rng: &mut
     };
     let node_idx = packing.node_of(declined);
     packing.remove(declined);
+    for pod_idx in sorted_unplaced_non_group(packing, declined, &group_of) {
+        if packing.fits(pod_idx, node_idx) {
+            packing.place(pod_idx, node_idx);
+        }
+    }
+}
+
+fn sorted_unplaced_non_group(
+    packing: &Packing,
+    declined: usize,
+    group_of: &[Option<usize>],
+) -> Vec<usize> {
     let mut unplaced: Vec<usize> = (0..packing.pods().len())
         .filter(|&p| p != declined && packing.node_of(p) == UNPLACED && group_of[p].is_none())
         .collect();
@@ -195,11 +243,7 @@ pub fn trade_non_group_pod(packing: &mut Packing, groups: &[PodGroup], rng: &mut
             .then_with(|| pods[a].requests.cpu.total_cmp(&pods[b].requests.cpu))
             .then_with(|| a.cmp(&b))
     });
-    for pod_idx in unplaced {
-        if packing.fits(pod_idx, node_idx) {
-            packing.place(pod_idx, node_idx);
-        }
-    }
+    unplaced
 }
 
 /// Cross over one `colocate: true` group atomically onto `packing`.
@@ -215,35 +259,52 @@ pub fn crossover_colocate_group(
     a2: &[usize],
     rng: &mut StdRng,
 ) {
-    let c1 = parent_colocate_choice(a1, group, free_admission);
-    let c2 = parent_colocate_choice(a2, group, free_admission);
-    let (first, second) = if rng.random_bool(0.5) {
-        (c1, c2)
-    } else {
-        (c2, c1)
-    };
+    let (first, second) = ordered_parent_choices(a1, a2, group, free_admission, rng);
     if try_colocate_choice(packing, free_admission, first.as_ref())
         || try_colocate_choice(packing, free_admission, second.as_ref())
     {
         return;
     }
+    let hint = first.or(second).map(|c| c.0).filter(|&n| n != UNPLACED);
+    fallback_colocate_crossover(packing, free_admission, &group.pod_indices, hint, rng);
+}
+
+type ColocateChoice = Option<(usize, Vec<usize>)>;
+
+fn ordered_parent_choices(
+    a1: &[usize],
+    a2: &[usize],
+    group: &PodGroup,
+    free_admission: bool,
+    rng: &mut StdRng,
+) -> (ColocateChoice, ColocateChoice) {
+    let c1 = parent_colocate_choice(a1, group, free_admission);
+    let c2 = parent_colocate_choice(a2, group, free_admission);
+    if rng.random_bool(0.5) {
+        (c1, c2)
+    } else {
+        (c2, c1)
+    }
+}
+
+fn fallback_colocate_crossover(
+    packing: &mut Packing,
+    free_admission: bool,
+    members: &[usize],
+    hint: Option<usize>,
+    rng: &mut StdRng,
+) {
     if free_admission {
-        place_group_on_fitting_node(packing, &group.pod_indices, rng);
+        place_group_on_fitting_node(packing, members, rng);
         return;
     }
-    if let Some(n) = first_fit_group_packing(packing, &group.pod_indices) {
-        place_group_packing(packing, &group.pod_indices, n);
+    if let Some(n) = first_fit_group_packing(packing, members) {
+        place_group_packing(packing, members, n);
         return;
     }
-    let fallback = first
-        .as_ref()
-        .or(second.as_ref())
-        .map(|&(n, _)| n)
-        .filter(|&n| n != UNPLACED)
-        .unwrap_or_else(|| {
-            fallback_group_node(packing.pods(), &group.pod_indices, packing.nodes())
-        });
-    place_group_packing(packing, &group.pod_indices, fallback);
+    let fallback =
+        hint.unwrap_or_else(|| fallback_group_node(packing.pods(), members, packing.nodes()));
+    place_group_packing(packing, members, fallback);
 }
 
 fn parent_colocate_choice(
@@ -261,13 +322,10 @@ fn parent_colocate_choice(
         return free_admission.then_some((UNPLACED, Vec::new()));
     }
     let node_idx = assignment[placed[0]];
-    if placed.iter().any(|&p| assignment[p] != node_idx) {
-        return None;
-    }
-    if !free_admission && placed.len() < group.pod_indices.len() {
-        return None;
-    }
-    (placed.len() >= group.min_members).then_some((node_idx, placed))
+    let same_node = placed.iter().all(|&p| assignment[p] == node_idx);
+    let enough = placed.len() >= group.min_members
+        && (free_admission || placed.len() == group.pod_indices.len());
+    (same_node && enough).then_some((node_idx, placed))
 }
 
 fn try_colocate_choice(

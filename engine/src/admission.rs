@@ -200,27 +200,26 @@ pub fn ffd_with_admission_with_groups(
         return crate::device_bfd::overload_device_seed_with_groups(pods, nodes, groups);
     }
     let order = ffd_order(pods, nodes, weights);
-    let colocate_of = colocate_group_index(pods.len(), groups);
-    let mut handled = vec![false; groups.len()];
     let mut packing = Packing::new(pods, nodes);
-    for &pod_idx in &order {
+    pack_admission_order(&mut packing, &order, groups);
+    if rollback_infeasible_groups(&mut packing, groups) {
+        refill_non_group_pods(&mut packing, &order, groups);
+    }
+    packing.into_blueprint()
+}
+
+fn pack_admission_order(packing: &mut Packing, order: &[usize], groups: &[PodGroup]) {
+    let colocate_of = colocate_group_index(packing.pods().len(), groups);
+    let mut handled = vec![false; groups.len()];
+    for &pod_idx in order {
         if let Some(g_idx) = colocate_of[pod_idx] {
-            place_colocate_admission(
-                &mut packing,
-                &mut handled,
-                g_idx,
-                &groups[g_idx].pod_indices,
-            );
+            place_colocate_admission(packing, &mut handled, g_idx, &groups[g_idx].pod_indices);
             continue;
         }
         if let Some(node_idx) = packing.first_fit_node(pod_idx) {
             packing.place(pod_idx, node_idx);
         }
     }
-    if rollback_infeasible_groups(&mut packing, groups) {
-        refill_non_group_pods(&mut packing, &order, groups);
-    }
-    packing.into_blueprint()
 }
 
 fn place_colocate_admission(

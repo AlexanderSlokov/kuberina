@@ -95,30 +95,8 @@ pub fn compute_fragmentation(node_load: &[ResourceVector], nodes: &[Node]) -> f6
     let mut total_waste = 0.0_f64;
     for (j, load) in node_load.iter().enumerate() {
         // WHY: skip empty nodes — they have no waste, they're just unused.
-        if load.is_zero() {
-            continue;
-        }
-        let cap = &nodes[j].allocatable;
-        total_waste += (cap.cpu - load.cpu).max(0.0);
-        total_waste += (cap.ram - load.ram).max(0.0);
-        total_waste += (cap.gpu - load.gpu).max(0.0);
-        // WHY: guard against f64::MAX unconstrained dimensions.
-        // If node doesn't declare a limit (default=MAX), skip that dim
-        // from waste calc — otherwise waste = MAX → poisons fitness.
-        if cap.storage < f64::MAX {
-            total_waste += (cap.storage - load.storage).max(0.0);
-        }
-        if cap.disk_read < f64::MAX {
-            total_waste += (cap.disk_read - load.disk_read).max(0.0);
-        }
-        if cap.disk_write < f64::MAX {
-            total_waste += (cap.disk_write - load.disk_write).max(0.0);
-        }
-        if cap.net_in < f64::MAX {
-            total_waste += (cap.net_in - load.net_in).max(0.0);
-        }
-        if cap.net_out < f64::MAX {
-            total_waste += (cap.net_out - load.net_out).max(0.0);
+        if !load.is_zero() {
+            add_node_waste(&mut total_waste, load, &nodes[j].allocatable);
         }
     }
     total_waste
@@ -126,9 +104,18 @@ pub fn compute_fragmentation(node_load: &[ResourceVector], nodes: &[Node]) -> f6
 
 /// Sum wasted capacity on one active node across constrained dimensions.
 pub(crate) fn node_waste(load: &ResourceVector, cap: &ResourceVector) -> f64 {
-    let mut waste = (cap.cpu - load.cpu).max(0.0)
-        + (cap.ram - load.ram).max(0.0)
-        + (cap.gpu - load.gpu).max(0.0);
+    let mut waste = 0.0_f64;
+    add_node_waste(&mut waste, load, cap);
+    waste
+}
+
+fn add_node_waste(total: &mut f64, load: &ResourceVector, cap: &ResourceVector) {
+    *total += (cap.cpu - load.cpu).max(0.0);
+    if cap.ram < f64::MAX {
+        *total += (cap.ram - load.ram).max(0.0);
+    }
+    *total += (cap.gpu - load.gpu).max(0.0);
+    // WHY: guard against f64::MAX unconstrained dimensions so waste cannot poison fitness.
     for (c, l) in [
         (cap.storage, load.storage),
         (cap.disk_read, load.disk_read),
@@ -137,10 +124,9 @@ pub(crate) fn node_waste(load: &ResourceVector, cap: &ResourceVector) -> f64 {
         (cap.net_out, load.net_out),
     ] {
         if c < f64::MAX {
-            waste += (c - l).max(0.0);
+            *total += (c - l).max(0.0);
         }
     }
-    waste
 }
 
 /// f_affinity: count soft affinity/anti-affinity violations.

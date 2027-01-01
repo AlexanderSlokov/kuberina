@@ -207,7 +207,7 @@ make engine-build    # needs Rust; writes engine/target/debug/kuberina-engine
 
 ## Run the benchmark
 
-The repository includes *MSC Irina*, a generated cluster of 620 nodes and 2,714 Pods.
+The repository includes *MSC Irina*, a generated cluster of 620 nodes and 2,722 Pods.
 
 To plan the benchmark and verify the result with an HTML heatmap, run these commands:
 

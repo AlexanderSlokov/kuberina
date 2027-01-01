@@ -333,11 +333,12 @@ fn raw_to_node_resources(raw: &RawResources) -> Result<ResourceVector, String> {
     let disk = raw.disk.as_ref();
     let net = raw.network.as_ref();
 
-    // WHY: CPU/RAM/GPU default to 0 for nodes too (explicit is better),
-    // but I/O dimensions default to f64::MAX so homelab users can omit them.
+    // WHY: CPU and GPU default to 0 (gpu_ir checks absent gpu == 0 and
+    // utilization_variance checks cpu > 0); RAM, storage, and I/O default to
+    // f64::MAX (unconstrained) per IR v1 §2 and cli/internal/ir/ir.go.
     Ok(ResourceVector::new_8d(
         resolve_value(&raw.cpu, QuantityContext::Cpu, "cpu")?,
-        resolve_value(&raw.ram, QuantityContext::Memory, "ram")?,
+        resolve_node_value(&raw.ram, QuantityContext::Memory, "ram")?,
         resolve_value(&raw.gpu, QuantityContext::Cpu, "gpu")?,
         resolve_node_value(&raw.storage, QuantityContext::Memory, "storage")?,
         resolve_node_value(

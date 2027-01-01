@@ -81,9 +81,32 @@ pub fn crossover_within_capacity_with_groups(
 ) -> Blueprint {
     let mut packing = Packing::new(pods, nodes);
     let colocate_of = colocate_group_index(pods.len(), groups);
+    crossover_colocate_groups(&mut packing, free_admission, groups, p1, p2, rng);
+    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment, &colocate_of);
+    resolve_differing_genes(&mut packing, free_admission, &differing, p1, p2, rng);
+    blueprint_of(packing.into_assignment())
+}
+
+fn blueprint_of(assignment: Vec<usize>) -> Blueprint {
+    Blueprint {
+        assignment,
+        fitness: 0.0,
+        node_load: Vec::new(),
+        scorecard: Default::default(),
+    }
+}
+
+fn crossover_colocate_groups(
+    packing: &mut Packing,
+    free_admission: bool,
+    groups: &[PodGroup],
+    p1: &Blueprint,
+    p2: &Blueprint,
+    rng: &mut StdRng,
+) {
     for group in groups.iter().filter(|g| g.colocate) {
         crossover_colocate_group(
-            &mut packing,
+            packing,
             free_admission,
             group,
             &p1.assignment,
@@ -91,22 +114,25 @@ pub fn crossover_within_capacity_with_groups(
             rng,
         );
     }
-    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment, &colocate_of);
-    for pod_idx in differing {
+}
+
+fn resolve_differing_genes(
+    packing: &mut Packing,
+    free_admission: bool,
+    differing: &[usize],
+    p1: &Blueprint,
+    p2: &Blueprint,
+    rng: &mut StdRng,
+) {
+    for &pod_idx in differing {
         resolve_differing_gene(
-            &mut packing,
+            packing,
             free_admission,
             pod_idx,
             p1.assignment[pod_idx],
             p2.assignment[pod_idx],
             rng,
         );
-    }
-    Blueprint {
-        assignment: packing.into_assignment(),
-        fitness: 0.0,
-        node_load: Vec::new(),
-        scorecard: Default::default(),
     }
 }
 

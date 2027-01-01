@@ -151,6 +151,14 @@ pub fn compute_memory_limits(
 
 fn build_node_entry(node: &Node, limits: f64) -> NodeMemoryLimits {
     let allocatable = node.allocatable.ram;
+    if allocatable >= f64::MAX {
+        return NodeMemoryLimits {
+            node_name: node.name.clone(),
+            limits,
+            allocatable: 0.0,
+            overcommitted: false,
+        };
+    }
     NodeMemoryLimits {
         node_name: node.name.clone(),
         limits,

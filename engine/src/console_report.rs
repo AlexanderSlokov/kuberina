@@ -98,10 +98,10 @@ fn print_small_cluster(
 fn format_node_usage(node: &Node, load: &ResourceVector) -> String {
     let cap = &node.allocatable;
     let cpu_pct = ratio_pct(load.cpu, cap.cpu);
-    let ram_pct = ratio_pct(load.ram, cap.ram);
+    let ram_text = format_ram_usage(load.ram, cap.ram);
     let base = format!(
-        "CPU {:.2}/{:.2} [{cpu_pct:.0}%], RAM {:.2}/{:.2} GiB [{ram_pct:.0}%]",
-        load.cpu, cap.cpu, load.ram, cap.ram
+        "CPU {:.2}/{:.2} [{cpu_pct:.0}%], {ram_text}",
+        load.cpu, cap.cpu
     );
     if cap.gpu > 0.0 && cap.gpu < f64::MAX {
         return format!(
@@ -111,6 +111,14 @@ fn format_node_usage(node: &Node, load: &ResourceVector) -> String {
         );
     }
     base
+}
+
+fn format_ram_usage(used: f64, capacity: f64) -> String {
+    if capacity < f64::MAX {
+        let ram_pct = ratio_pct(used, capacity);
+        return format!("RAM {used:.2}/{capacity:.2} GiB [{ram_pct:.0}%]");
+    }
+    format!("RAM {used:.2} GiB [no limit]")
 }
 
 fn format_gpu(val: f64) -> String {

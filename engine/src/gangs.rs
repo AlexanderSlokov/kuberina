@@ -77,7 +77,8 @@ fn merge_pod_selectors(
 /// assert!(!has_admission(&FitnessWeights::default()));
 /// ```
 pub fn has_admission(weights: &FitnessWeights) -> bool {
-    weights.unplaced.ceiling > 0.0 || weights.unplaced.per_pod > 0.0
+    let unplaced = &weights.unplaced;
+    unplaced.ceiling > 0.0 || unplaced.per_pod > 0.0
 }
 
 /// Compute total gang penalty across all groups for `min_members` and `colocate`.
@@ -112,20 +113,26 @@ fn single_group_penalty(
     group: &PodGroup,
     free_admission: bool,
 ) -> f64 {
-    let mut penalty = 0.0_f64;
     let placed = count_valid_placed(assignment, node_load, pods, nodes, group);
     let allow_zero = free_admission && placed == 0;
-    if !allow_zero && placed < group.min_members {
+    let member_penalty = if !allow_zero && placed < group.min_members {
         let missing = group.min_members - placed;
-        penalty += BASE_GANG_PENALTY + missing as f64 * PER_MISSING_PENALTY;
+        BASE_GANG_PENALTY + missing as f64 * PER_MISSING_PENALTY
+    } else {
+        0.0
+    };
+    member_penalty + colocate_penalty(assignment, group)
+}
+
+fn colocate_penalty(assignment: &[usize], group: &PodGroup) -> f64 {
+    if !group.colocate {
+        return 0.0;
     }
-    if group.colocate {
-        let distinct = distinct_placed_nodes(assignment, &group.pod_indices);
-        if distinct > 1 {
-            penalty += BASE_GANG_PENALTY + (distinct - 1) as f64 * PER_MISSING_PENALTY;
-        }
+    let distinct = distinct_placed_nodes(assignment, &group.pod_indices);
+    if distinct <= 1 {
+        return 0.0;
     }
-    penalty
+    BASE_GANG_PENALTY + (distinct - 1) as f64 * PER_MISSING_PENALTY
 }
 
 fn count_valid_placed(

@@ -173,6 +173,34 @@ pub fn ffd_warmstart(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Blue
     ffd_warmstart_with_groups(pods, nodes, &[], weights)
 }
 
+struct FfdState {
+    assignment: Vec<usize>,
+    residual: Vec<ResourceVector>,
+    devices: DeviceLedger,
+    handled: Vec<bool>,
+}
+
+impl FfdState {
+    fn new(num_pods: usize, nodes: &[Node], num_groups: usize) -> Self {
+        Self {
+            assignment: vec![0_usize; num_pods],
+            residual: nodes.iter().map(|n| n.allocatable).collect(),
+            devices: DeviceLedger::new(nodes.len()),
+            handled: vec![false; num_groups],
+        }
+    }
+
+    fn into_blueprint(self, pods: &[Pod], num_nodes: usize) -> Blueprint {
+        let node_load = compute_node_loads(&self.assignment, pods, num_nodes);
+        Blueprint {
+            assignment: self.assignment,
+            fitness: 0.0,
+            node_load,
+            scorecard: Default::default(),
+        }
+    }
+}
+
 /// Generate a feasible initial blueprint using FFD while packing `colocate: true`
 /// groups atomically onto a single eligible node.
 ///
@@ -187,83 +215,64 @@ pub fn ffd_warmstart_with_groups(
 ) -> Blueprint {
     let sorted_indices = ffd_order(pods, nodes, weights);
     let colocate_of = colocate_group_index(pods.len(), groups);
-    let mut handled = vec![false; groups.len()];
-    let mut assignment = vec![0_usize; pods.len()];
-    let mut residual: Vec<ResourceVector> = nodes.iter().map(|n| n.allocatable).collect();
-    let mut devices = DeviceLedger::new(nodes.len());
-
+    let mut state = FfdState::new(pods.len(), nodes, groups.len());
     for pod_idx in sorted_indices {
-        if let Some(g_idx) = colocate_of[pod_idx] {
-            if !handled[g_idx] {
-                handled[g_idx] = true;
-                place_colocate_ffd(
-                    &groups[g_idx].pod_indices,
-                    pods,
-                    nodes,
-                    &mut assignment,
-                    &mut residual,
-                    &mut devices,
-                );
-            }
-            continue;
-        }
-        place_single_ffd(
-            pod_idx,
-            pods,
-            nodes,
-            &mut assignment,
-            &mut residual,
-            &mut devices,
-        );
+        place_ffd_item(pod_idx, &colocate_of, pods, nodes, groups, &mut state);
     }
-
-    let node_load = compute_node_loads(&assignment, pods, nodes.len());
-    Blueprint {
-        assignment,
-        fitness: 0.0,
-        node_load,
-        scorecard: Default::default(),
-    }
+    state.into_blueprint(pods, nodes.len())
 }
 
-fn place_single_ffd(
+fn place_ffd_item(
     pod_idx: usize,
+    colocate_of: &[Option<usize>],
     pods: &[Pod],
     nodes: &[Node],
-    assignment: &mut [usize],
-    residual: &mut [ResourceVector],
-    devices: &mut DeviceLedger,
+    groups: &[PodGroup],
+    state: &mut FfdState,
 ) {
+    let Some(g_idx) = colocate_of[pod_idx] else {
+        place_single_ffd(pod_idx, pods, nodes, state);
+        return;
+    };
+    if state.handled[g_idx] {
+        return;
+    }
+    state.handled[g_idx] = true;
+    place_colocate_ffd(&groups[g_idx].pod_indices, pods, nodes, state);
+}
+
+fn place_single_ffd(pod_idx: usize, pods: &[Pod], nodes: &[Node], state: &mut FfdState) {
     let fit = (0..nodes.len()).find(|&n| {
         can_place_pod_on_node(&pods[pod_idx], &nodes[n])
-            && residual[n].fits(pods[pod_idx].requests)
-            && devices.admits(&nodes[n], n, &pods[pod_idx])
+            && state.residual[n].fits(pods[pod_idx].requests)
+            && state.devices.admits(&nodes[n], n, &pods[pod_idx])
     });
     let chosen = fit.unwrap_or_else(|| {
         (0..nodes.len())
             .find(|&n| can_place_pod_on_node(&pods[pod_idx], &nodes[n]))
             .unwrap_or(0)
     });
-    assignment[pod_idx] = chosen;
-    residual[chosen] = residual[chosen].subtract(pods[pod_idx].requests);
-    devices.record(chosen, &pods[pod_idx]);
+    state.assignment[pod_idx] = chosen;
+    state.residual[chosen] = state.residual[chosen].subtract(pods[pod_idx].requests);
+    state.devices.record(chosen, &pods[pod_idx]);
 }
 
-fn place_colocate_ffd(
-    members: &[usize],
-    pods: &[Pod],
-    nodes: &[Node],
-    assignment: &mut [usize],
-    residual: &mut [ResourceVector],
-    devices: &mut DeviceLedger,
-) {
-    let fit = (0..nodes.len())
-        .find(|&n| fits_group_raw(pods, members, &nodes[n], n, residual[n], devices));
+fn place_colocate_ffd(members: &[usize], pods: &[Pod], nodes: &[Node], state: &mut FfdState) {
+    let fit = (0..nodes.len()).find(|&n| {
+        fits_group_raw(
+            pods,
+            members,
+            &nodes[n],
+            n,
+            state.residual[n],
+            &state.devices,
+        )
+    });
     let chosen = fit.unwrap_or_else(|| fallback_group_node(pods, members, nodes));
     for &pod_idx in members {
-        assignment[pod_idx] = chosen;
-        residual[chosen] = residual[chosen].subtract(pods[pod_idx].requests);
-        devices.record(chosen, &pods[pod_idx]);
+        state.assignment[pod_idx] = chosen;
+        state.residual[chosen] = state.residual[chosen].subtract(pods[pod_idx].requests);
+        state.devices.record(chosen, &pods[pod_idx]);
     }
 }
 

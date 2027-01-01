@@ -405,21 +405,26 @@ mod tests {
 
     fn assert_match(got: &(f64, Scorecard), want: &(f64, Scorecard), ctx: &str) {
         let (a, b) = (&got.1, &want.1);
-        let ok = (got.0 - want.0).abs() < 1e-9
-            && (a.capacity_penalty - b.capacity_penalty).abs() < 1e-9
-            && (a.selector_penalty - b.selector_penalty).abs() < 1e-9
-            && (a.gang_penalty - b.gang_penalty).abs() < 1e-9
-            && (a.active_nodes - b.active_nodes).abs() < 1e-9
-            && (a.fragmentation - b.fragmentation).abs() < 1e-9
-            && (a.affinity_violations - b.affinity_violations).abs() < 1e-9
-            && (a.utilization_variance - b.utilization_variance).abs() < 1e-9
-            && (a.topology_spread_penalty - b.topology_spread_penalty).abs() < 1e-9
-            && (a.unplaced_penalty - b.unplaced_penalty).abs() < 1e-9;
+        let eq = |x: f64, y: f64| (x - y).abs() < 1e-9;
+        let ok = eq(got.0, want.0)
+            && eq(a.capacity_penalty, b.capacity_penalty)
+            && eq(a.selector_penalty, b.selector_penalty)
+            && eq(a.gang_penalty, b.gang_penalty)
+            && eq(a.active_nodes, b.active_nodes)
+            && eq(a.fragmentation, b.fragmentation)
+            && eq(a.affinity_violations, b.affinity_violations)
+            && eq(a.utilization_variance, b.utilization_variance)
+            && eq(a.topology_spread_penalty, b.topology_spread_penalty)
+            && eq(a.unplaced_penalty, b.unplaced_penalty);
         assert!(ok, "{ctx}: {got:?} != {want:?}");
     }
 
     fn bp_of(assignment: Vec<usize>, pods: &[Pod], n: usize) -> Blueprint {
-        let node_load = compute_node_loads(&assignment, pods, n);
+        let node_load = if n == 0 {
+            vec![]
+        } else {
+            compute_node_loads(&assignment, pods, n)
+        };
         Blueprint {
             assignment,
             fitness: 0.0,
@@ -457,31 +462,19 @@ mod tests {
         let mut w = FitnessWeights::default();
         w.unplaced = derive_unplaced_weights(&pods, &nodes, &w);
         let index = FitnessIndex::new(&pods, &nodes, &groups);
-        let seed = Blueprint {
-            assignment: vec![0, 1, 2, 0],
-            fitness: 0.0,
-            node_load: vec![],
-            scorecard: Default::default(),
-        };
+        let seed = bp_of(vec![0, 1, 2, 0], &pods, 0);
         let mut delta = DeltaEvaluator::new(&index, &seed, &pods, &nodes, &groups, &w);
         let mut rng = StdRng::seed_from_u64(123);
         for step in 0..80 {
             if step % 3 == 0 {
                 delta.swap_pods(rng.random_range(0..4), rng.random_range(0..4));
             } else {
-                let n = if rng.random_bool(0.2) {
-                    UNPLACED
-                } else {
-                    rng.random_range(0..3)
-                };
+                let n = [UNPLACED, 0, 1, 2][rng.random_range(0..4)];
                 delta.move_pod(rng.random_range(0..4), n);
             }
             let bp = bp_of(delta.assignment().to_vec(), &pods, 3);
-            assert_match(
-                &delta.fitness(),
-                &compute_fitness(&bp, &pods, &nodes, &groups, &w),
-                &format!("step {step}"),
-            );
+            let want = compute_fitness(&bp, &pods, &nodes, &groups, &w);
+            assert_match(&delta.fitness(), &want, &format!("step {step}"));
         }
     }
 
@@ -496,11 +489,8 @@ mod tests {
         delta.move_pod(8, 1);
         delta.move_pod(1, 1);
         let after = bp_of(delta.assignment().to_vec(), &pods, 2);
-        assert_match(
-            &delta.fitness(),
-            &compute_fitness(&after, &pods, &nodes, &[], &w),
-            "gpu",
-        );
+        let want = compute_fitness(&after, &pods, &nodes, &[], &w);
+        assert_match(&delta.fitness(), &want, "gpu");
         assert!((delta.node_load()[1].gpu - after.node_load[1].gpu).abs() < 1e-9);
     }
 }

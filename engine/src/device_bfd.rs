@@ -34,20 +34,13 @@ use crate::phase1_ffd::{compute_node_loads, max_node_capacity};
 /// # use kuberina_engine::device_bfd::consolidating_device_seed;
 /// # use kuberina_engine::model::{GpuShare, Node, Pod, ResourceVector};
 /// # use std::collections::HashMap;
-/// let node = Node {
-///     name: "g1".into(), allocatable: ResourceVector::new(16.0, 64.0, 2.0),
-///     labels: HashMap::new(), taints: vec![], zone: String::new(), rack: String::new(),
-///     gpu_devices: Some(2),
-/// };
-/// let pod = Pod {
-///     name: "p".into(), namespace: "ns".into(),
-///     requests: ResourceVector::new(4.0, 8.0, 0.5), tolerations: vec![],
-///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], affinity_indices: vec![],
-///     anti_affinity_indices: vec![], targets_resolved: false,
-///     group_name: String::new(), topology_spread: None,
-///     usage: None, limits_ram: None, gpu_share: Some(GpuShare { devices: 1, milli: 500 }), arrival: None,
-/// };
+/// let node = Node { name: "g1".into(), allocatable: ResourceVector::new(16.0, 64.0, 2.0),
+///     labels: HashMap::new(), taints: vec![], zone: String::new(), rack: String::new(), gpu_devices: Some(2) };
+/// let pod = Pod { name: "p".into(), namespace: "ns".into(), requests: ResourceVector::new(4.0, 8.0, 0.5),
+///     tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![], anti_affinity_targets: vec![],
+///     affinity_indices: vec![], anti_affinity_indices: vec![], targets_resolved: false, group_name: String::new(),
+///     topology_spread: None, usage: None, limits_ram: None,
+///     gpu_share: Some(GpuShare { devices: 1, milli: 500 }), arrival: None };
 /// assert_eq!(consolidating_device_seed(&[pod], &[node]).assignment, vec![0]);
 /// ```
 pub fn consolidating_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
@@ -66,7 +59,7 @@ pub fn consolidating_device_seed_with_groups(
     groups: &[PodGroup],
 ) -> Blueprint {
     if pods.is_empty() || nodes.is_empty() {
-        return empty_blueprint(pods, nodes.len());
+        return blueprint_from(vec![0; pods.len()], pods, nodes.len());
     }
     let node_rank = nodes_by_decreasing_capacity(nodes);
     let pod_order = pods_by_scarcity(pods, nodes);
@@ -88,31 +81,15 @@ pub fn consolidating_device_seed_with_groups(
 /// # use kuberina_engine::device_bfd::overload_device_seed;
 /// # use kuberina_engine::model::{GpuShare, Node, Pod, ResourceVector};
 /// # use std::collections::HashMap;
-/// let node = Node {
-///     name: "g1".into(), allocatable: ResourceVector::new(8.0, 32.0, 1.0),
-///     labels: HashMap::new(), taints: vec![], zone: String::new(), rack: String::new(),
-///     gpu_devices: Some(1),
-/// };
-/// let cpu_hog = Pod {
-///     name: "cpu".into(), namespace: "ns".into(),
-///     requests: ResourceVector::new(8.0, 16.0, 0.0), tolerations: vec![],
-///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], affinity_indices: vec![],
-///     anti_affinity_indices: vec![], targets_resolved: false,
-///     group_name: String::new(), topology_spread: None,
-///     usage: None, limits_ram: None, gpu_share: None, arrival: Some(0),
-/// };
-/// let gpu_pod = Pod {
-///     name: "gpu".into(), namespace: "ns".into(),
-///     requests: ResourceVector::new(4.0, 8.0, 1.0), tolerations: vec![],
-///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], affinity_indices: vec![],
-///     anti_affinity_indices: vec![], targets_resolved: false,
-///     group_name: String::new(), topology_spread: None,
-///     usage: None, limits_ram: None, gpu_share: Some(GpuShare { devices: 1, milli: 1000 }), arrival: Some(1),
-/// };
-/// let bp = overload_device_seed(&[cpu_hog, gpu_pod], &[node]);
-/// assert_eq!(bp.assignment[1], 0);
+/// let node = Node { name: "g1".into(), allocatable: ResourceVector::new(8.0, 32.0, 1.0),
+///     labels: HashMap::new(), taints: vec![], zone: String::new(), rack: String::new(), gpu_devices: Some(1) };
+/// let cpu_hog = Pod { name: "cpu".into(), namespace: "ns".into(), requests: ResourceVector::new(8.0, 16.0, 0.0),
+///     tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![], anti_affinity_targets: vec![],
+///     affinity_indices: vec![], anti_affinity_indices: vec![], targets_resolved: false, group_name: String::new(),
+///     topology_spread: None, usage: None, limits_ram: None, gpu_share: None, arrival: Some(0) };
+/// let gpu_pod = Pod { name: "gpu".into(), requests: ResourceVector::new(4.0, 8.0, 1.0),
+///     gpu_share: Some(GpuShare { devices: 1, milli: 1000 }), arrival: Some(1), ..cpu_hog.clone() };
+/// assert_eq!(overload_device_seed(&[cpu_hog, gpu_pod], &[node]).assignment[1], 0);
 /// ```
 pub fn overload_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
     overload_device_seed_with_groups(pods, nodes, &[])
@@ -165,10 +142,6 @@ fn place_single_overload(pod_idx: usize, pods: &[Pod], nodes: &[Node], state: &m
     }
 }
 
-fn empty_blueprint(pods: &[Pod], num_nodes: usize) -> Blueprint {
-    blueprint_from(vec![0; pods.len()], pods, num_nodes)
-}
-
 fn blueprint_from(assignment: Vec<usize>, pods: &[Pod], num_nodes: usize) -> Blueprint {
     let node_load = compute_node_loads(&assignment, pods, num_nodes);
     Blueprint {
@@ -206,6 +179,15 @@ fn smallest_feasible_prefix(
     Some(best)
 }
 
+struct PrefixContext<'a> {
+    pods: &'a [Pod],
+    nodes: &'a [Node],
+    groups: &'a [PodGroup],
+    allowed: &'a [usize],
+    scale: ResourceVector,
+    colocate_of: &'a [Option<usize>],
+}
+
 /// Try packing `pod_order` onto the first `prefix_len` nodes of `node_rank`.
 fn try_pack_prefix(
     pods: &[Pod],
@@ -215,42 +197,65 @@ fn try_pack_prefix(
     prefix_len: usize,
     pod_order: &[usize],
 ) -> Vec<usize> {
-    let scale = max_node_capacity(nodes);
-    let mut state = PrefixState::new(pods.len(), nodes);
     let colocate_of = colocate_group_index(pods.len(), groups);
-    let mut handled = vec![false; groups.len()];
-    let allowed = &node_rank[..prefix_len];
+    let ctx = PrefixContext {
+        pods,
+        nodes,
+        groups,
+        allowed: &node_rank[..prefix_len],
+        scale: max_node_capacity(nodes),
+        colocate_of: &colocate_of,
+    };
+    run_prefix_order(&ctx, pod_order)
+}
+
+fn run_prefix_order(ctx: &PrefixContext<'_>, pod_order: &[usize]) -> Vec<usize> {
+    let mut state = PrefixState::new(ctx.pods.len(), ctx.nodes);
+    let mut handled = vec![false; ctx.groups.len()];
     for &pod_idx in pod_order {
-        if let Some(g_idx) = colocate_of[pod_idx] {
-            let members = &groups[g_idx].pod_indices;
-            place_colocate_prefix(
-                members,
-                &mut handled[g_idx],
-                pods,
-                nodes,
-                allowed,
-                scale,
-                &mut state,
-            );
-            continue;
-        }
-        let chosen = best_aligned_node(
-            &pods[pod_idx],
-            nodes,
-            allowed,
-            &state.residual,
-            &state.ledger,
-            &state.used,
-            scale,
-        );
-        if let Some(node_idx) = chosen {
-            state.assignment[pod_idx] = node_idx;
-            state.residual[node_idx] = state.residual[node_idx].subtract(pods[pod_idx].requests);
-            state.ledger.record(node_idx, &pods[pod_idx]);
-            state.used[node_idx] = true;
-        }
+        place_prefix_step(pod_idx, ctx, &mut handled, &mut state);
     }
     state.assignment
+}
+
+fn place_prefix_step(
+    pod_idx: usize,
+    ctx: &PrefixContext<'_>,
+    handled: &mut [bool],
+    state: &mut PrefixState,
+) {
+    let Some(g_idx) = ctx.colocate_of[pod_idx] else {
+        place_single_prefix(pod_idx, ctx, state);
+        return;
+    };
+    place_colocate_prefix(
+        &ctx.groups[g_idx].pod_indices,
+        &mut handled[g_idx],
+        ctx.pods,
+        ctx.nodes,
+        ctx.allowed,
+        ctx.scale,
+        state,
+    );
+}
+
+fn place_single_prefix(pod_idx: usize, ctx: &PrefixContext<'_>, state: &mut PrefixState) {
+    let chosen = best_aligned_node(
+        &ctx.pods[pod_idx],
+        ctx.nodes,
+        ctx.allowed,
+        &state.residual,
+        &state.ledger,
+        &state.used,
+        ctx.scale,
+    );
+    let Some(node_idx) = chosen else {
+        return;
+    };
+    state.assignment[pod_idx] = node_idx;
+    state.residual[node_idx] = state.residual[node_idx].subtract(ctx.pods[pod_idx].requests);
+    state.ledger.record(node_idx, &ctx.pods[pod_idx]);
+    state.used[node_idx] = true;
 }
 
 /// Pick the allowed node with highest Tetris dot-product alignment minus device stranding.
@@ -436,12 +441,9 @@ fn is_tighter_overload(
 }
 
 pub(crate) fn pick_tightest_devices(pod: &Pod, free_on_node: &[u32]) -> Option<(u32, Vec<usize>)> {
-    let Some(share) = device_demand(pod) else {
+    let (Some(share), false) = (device_demand(pod), free_on_node.is_empty()) else {
         return Some((0, Vec::new()));
     };
-    if free_on_node.is_empty() {
-        return Some((0, Vec::new()));
-    }
     let mut candidates: Vec<usize> = (0..free_on_node.len())
         .filter(|&d| free_on_node[d] >= share.milli)
         .collect();
