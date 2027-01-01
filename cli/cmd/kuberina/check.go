@@ -14,6 +14,7 @@ func runCheck(args []string, globalNoColor bool, stdout, stderr io.Writer) error
 	infra := fs.String("infra", "", "path to the Infrastructure YAML file (required)")
 	workloads := fs.String("workloads", "", "path to the Workloads YAML file (required)")
 	blueprint := fs.String("blueprint", "", "path to the Blueprint YAML file (required)")
+	packMemoryBy := fs.String("pack-memory-by", "", "memory target for verification: request, usage-p99, usage-peak, or limit")
 	htmlOut := fs.String("html", "", "optional output path for the HTML utilization heatmap")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -24,16 +25,28 @@ func runCheck(args []string, globalNoColor bool, stdout, stderr io.Writer) error
 	if *infra == "" || *workloads == "" || *blueprint == "" {
 		return errors.New("missing required flag: pass --infra, --workloads, and --blueprint")
 	}
+	if err := validateOptionalPackMemoryBy(*packMemoryBy); err != nil {
+		return err
+	}
 	style := termstyle.ForWriter(stdout, globalNoColor || *subNoColor)
-	return checkAndReport(*infra, *workloads, *blueprint, *htmlOut, stdout, style)
+	opts := check.CheckOptions{PackMemoryBy: *packMemoryBy}
+	return checkAndReport(*infra, *workloads, *blueprint, *htmlOut, opts, stdout, style)
+}
+
+func validateOptionalPackMemoryBy(mode string) error {
+	if mode == "" {
+		return nil
+	}
+	return check.ValidatePackMemoryBy(mode)
 }
 
 func checkAndReport(
 	infraPath, workloadsPath, blueprintPath, htmlPath string,
+	opts check.CheckOptions,
 	stdout io.Writer,
 	style termstyle.Palette,
 ) error {
-	report, err := check.EvaluateFiles(infraPath, workloadsPath, blueprintPath)
+	report, err := check.EvaluateFilesWithOptions(infraPath, workloadsPath, blueprintPath, opts)
 	if err != nil {
 		return err
 	}

@@ -8,7 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::csp::{compute_capacity_overflow, compute_selector_violations, node_within_capacity};
+use crate::csp::{compute_capacity_overflow, compute_selector_violations};
+use crate::gangs::{evaluate_gang_penalty, has_admission};
 use crate::gpu_stranding::stranded_gpu;
 use crate::model::{
     Blueprint, FitnessWeights, Node, Pod, PodGroup, ResourceVector, Scorecard, UNPLACED, placements,
@@ -27,8 +28,14 @@ pub fn compute_fitness(
 ) -> (f64, Scorecard) {
     let mut sc = Scorecard::default();
 
-    let penalty = compute_hard_penalty(blueprint, pods, nodes, groups, &mut sc)
-        + breach_surcharge(&sc, weights);
+    let penalty = compute_hard_penalty(
+        blueprint,
+        pods,
+        nodes,
+        groups,
+        has_admission(weights),
+        &mut sc,
+    ) + breach_surcharge(&sc, weights);
 
     let f_nodes = count_active_nodes(&blueprint.assignment, nodes.len()) as f64;
     // WHY stranded GPUs: room left on a partly used device serves only small Pods
@@ -301,6 +308,7 @@ fn compute_hard_penalty(
     pods: &[Pod],
     nodes: &[Node],
     groups: &[PodGroup],
+    free_admission: bool,
     sc: &mut Scorecard,
 ) -> f64 {
     let mut total = 0.0_f64;
@@ -319,7 +327,14 @@ fn compute_hard_penalty(
         sc.selector_penalty = p;
     }
 
-    let gp = gang_penalty(blueprint, pods, nodes, groups);
+    let gp = gang_penalty_raw(
+        &blueprint.assignment,
+        &blueprint.node_load,
+        pods,
+        nodes,
+        groups,
+        free_admission,
+    );
     sc.gang_penalty = gp;
     total += gp;
 
@@ -341,9 +356,7 @@ pub(crate) fn breach_surcharge(sc: &Scorecard, weights: &FitnessWeights) -> f64 
     }
 }
 
-/// Soft penalty if any gang pod can't fit on its assigned node.
-///
-/// Penalty scales linearly with the number of missing pods to reach min_members.
+#[cfg(test)]
 fn gang_penalty(blueprint: &Blueprint, pods: &[Pod], nodes: &[Node], groups: &[PodGroup]) -> f64 {
     gang_penalty_raw(
         &blueprint.assignment,
@@ -351,6 +364,7 @@ fn gang_penalty(blueprint: &Blueprint, pods: &[Pod], nodes: &[Node], groups: &[P
         pods,
         nodes,
         groups,
+        false,
     )
 }
 
@@ -361,24 +375,9 @@ pub(crate) fn gang_penalty_raw(
     pods: &[Pod],
     nodes: &[Node],
     groups: &[PodGroup],
+    free_admission: bool,
 ) -> f64 {
-    let mut penalty = 0.0_f64;
-    for group in groups {
-        let placed = group
-            .pod_indices
-            .iter()
-            .filter(|&&pod_idx| {
-                let node_idx = assignment[pod_idx];
-                node_idx != UNPLACED
-                    && node_within_capacity(node_idx, assignment, node_load, pods, nodes)
-            })
-            .count();
-        if placed < group.min_members {
-            let missing = group.min_members - placed;
-            penalty += 500_000.0 + missing as f64 * 10_000.0;
-        }
-    }
-    penalty
+    evaluate_gang_penalty(assignment, node_load, pods, nodes, groups, free_admission)
 }
 
 #[cfg(test)]

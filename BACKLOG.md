@@ -9,11 +9,10 @@ complete*. When a task is complete, remove it from this file and write the resul
 The sections follow **execution and dependency order**, grouped by the artifact that each
 stage changes:
 
-1. **`v0.6.0` engine speed, constraint completeness, and memory safety (`S-1`, `K-2`,
-   `B-2`, `M-1` to `M-3`, `K-1`):** Build on the `engine/` and `cli/internal/check`
-   packages shipped in `v0.5.0`. Note that **`S-1` must complete before `B-2`**, because
-   `S-1` checks for zero fitness regression against the current MSC Irina dataset before
-   `B-2` adds Pod groups to that dataset.
+1. **`v0.6.0` offline combinatorial solver baselines (`B-4`):** Build on the completed
+   `v0.6.0` engine speed, constraint completeness, and memory safety work (`S-1`, `K-2`,
+   `B-2`, `M-1` to `M-3`, `K-1`) and the `engine/` and `cli/internal/check` packages
+   shipped in `v0.5.0`.
 1. **White paper updates (`docs/references/PAPER.md`):** **Always last. This sequence is a
    rule.** `PAPER.md` reports on the repository as it exists. Complete every code and
    documentation task of a milestone before updating `PAPER.md`.
@@ -22,46 +21,8 @@ stage changes:
 
 ## Stage 1 — `v0.6.0` engine speed, constraint completeness, and memory safety
 
-Complete **`S-1` before `B-2`** so `S-1` verifies exact fitness parity on the current MSC
-Irina dataset before `B-2` regenerates MSC Irina.
-
-### 1B. Gang verification (`cli/` + `engine/` + `bench/`)
-
-#### B-2 — Add Pod groups (gangs) to the MSC Irina benchmark
-
-**Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
-**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** `S-1` (done)
-
-IR v1 supports explicit `groups:` (`min_members`, `colocate`), but
-`bench/gen_irina_testdata.py` generates zero Pod groups (`|G| = 0`). Thus, Gang Repair and
-group Forward Checking are not exercised on MSC Irina.
-
-**Changes:** `bench/gen_irina_testdata.py`, `engine/testdata/irina_*.yaml`,
-`research/testdata/irina_*.yaml`, `engine/src/`, `cli/internal/check/`.
-**Status: in progress** — `ResolveGroups` and `VerifyGangs` are drafted in
-`cli/internal/check/{gangs,model,prepare,verify}.go`. `report.go` output,
-`gangs_test.go`, `engine/` gang enforcement (`colocate`, `group.nodeSelector`, admission
-`placed == 0` rule), `bench/gen_irina_testdata.py`, regenerated `irina_*.yaml`, and the
-session record remain.
-**Done when:**
-- `bench/gen_irina_testdata.py` generates large multi-node GPU training gangs, medium
-  co-located single-node gangs (`colocate: true`), and at least one unplaceable gang (when
-  tested under admission) or tight all-or-nothing gang constraint.
-- `kuberina check` (`cli/internal/check/`) verifies gang `min_members`, `colocate`, and
-  group `nodeSelector` rules independently of `kuberina-engine`.
-- A new session record documents the updated MSC Irina baseline fitness and runtime.
-
-### 1C. Memory packing and usage divergence (`cli/` + `engine/`)
-
-**Issues:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
-[#28](https://github.com/AlexanderSlokov/kuberina/issues/28) (decided),
-[#29](https://github.com/AlexanderSlokov/kuberina/issues/29) ·
-**ROADMAP:** Phase 2 (`v0.6.0`), *Memory safety*
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| M-3 | Forward `--pack-memory-by` in `kuberina solve` and verify per-Pod packed memory and per-node memory-limit overcommit independently in `cli/internal/check` (`kuberina check`). Update `README.md` for `--pack-memory-by` and `--headroom`, and record the fixture and MSC Irina checks in `docs/references/sessions/` (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/`, `cli/internal/solve/`, `cli/cmd/kuberina/`, `README.md`, `docs/references/sessions/` | M-2 (done) | `kuberina check` reports the exact same per-Pod packed memory and overcommitted nodes as `kuberina-engine` with zero shared code, `README.md` and `docs/references/ir-v1.md` document `limits`, `usage`, `--pack-memory-by`, and `--headroom`, and a session record documents the runs. |
-| K-1 | Display per-node divergence between declared `requests` and recorded `usage` alongside the utilization heatmap in `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13), [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/` | M-3 | `kuberina check --html` displays per-node divergence between `requests` and `usage`, and an absent `usage` block leaves all outputs unchanged. |
+`S-1`, `K-2`, `B-2`, `M-1` to `M-3`, and `K-1` are complete. The remaining Stage 1 task is
+`B-4` on the gang-enabled MSC Irina and Alibaba snapshots.
 
 ### 1D. Offline combinatorial solver baselines (`bench/`)
 

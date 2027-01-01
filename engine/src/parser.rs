@@ -17,6 +17,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::admission_ir::{ArrivalRegistry, register_arrival};
+use crate::gangs::merge_group_node_selector;
 use crate::gpu_ir::{node_gpu_devices, pod_gpu_share};
 use crate::model::{DaemonSet, Node, Pod, PodGroup, ResourceVector, TopologySpread, Usage};
 use crate::quantity::{QuantityContext, parse_quantity};
@@ -591,6 +592,7 @@ fn resolve_declared_groups(
         for &idx in &pod_indices {
             claim_pod(&mut pods[idx], &rg.name)?;
         }
+        merge_group_node_selector(&rg.name, &rg.node_selector, &pod_indices, pods)?;
         groups.push(PodGroup {
             name: rg.name.clone(),
             pod_indices,

@@ -15,9 +15,13 @@
 use std::cmp::Ordering;
 
 use crate::csp::can_place_pod_on_node;
+use crate::gangs::{
+    OverloadState, PrefixState, colocate_group_index, fallback_group_node, place_colocate_overload,
+    place_colocate_prefix, rollback_overload_if_needed,
+};
 use crate::gpu_devices::{DeviceLedger, device_demand};
 use crate::gpu_stranding::stranding_delta;
-use crate::model::{Blueprint, Node, Pod, ResourceVector, UNPLACED};
+use crate::model::{Blueprint, Node, Pod, PodGroup, ResourceVector, UNPLACED};
 use crate::phase1_ffd::{compute_node_loads, max_node_capacity};
 
 /// Consolidating Phase 1 placement for clusters where a node declares `gpu_devices`.
@@ -47,16 +51,31 @@ use crate::phase1_ffd::{compute_node_loads, max_node_capacity};
 /// assert_eq!(consolidating_device_seed(&[pod], &[node]).assignment, vec![0]);
 /// ```
 pub fn consolidating_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
+    consolidating_device_seed_with_groups(pods, nodes, &[])
+}
+
+/// Consolidating Phase 1 placement for `gpu_devices` clusters, packing `colocate: true`
+/// groups atomically.
+///
+/// ```ignore
+/// let bp = consolidating_device_seed_with_groups(&pods, &nodes, &groups);
+/// ```
+pub fn consolidating_device_seed_with_groups(
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+) -> Blueprint {
     if pods.is_empty() || nodes.is_empty() {
         return empty_blueprint(pods, nodes.len());
     }
     let node_rank = nodes_by_decreasing_capacity(nodes);
     let pod_order = pods_by_scarcity(pods, nodes);
-    if let Some(assignment) = smallest_feasible_prefix(pods, nodes, &node_rank, &pod_order) {
+    if let Some(assignment) = smallest_feasible_prefix(pods, nodes, groups, &node_rank, &pod_order)
+    {
         return blueprint_from(assignment, pods, nodes.len());
     }
-    let mut partial = try_pack_prefix(pods, nodes, &node_rank, nodes.len(), &pod_order);
-    assign_overflow_fallbacks(&mut partial, pods, nodes, &pod_order);
+    let mut partial = try_pack_prefix(pods, nodes, groups, &node_rank, nodes.len(), &pod_order);
+    assign_overflow_fallbacks(&mut partial, pods, nodes, groups, &pod_order);
     blueprint_from(partial, pods, nodes.len())
 }
 
@@ -96,24 +115,54 @@ pub fn consolidating_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
 /// assert_eq!(bp.assignment[1], 0);
 /// ```
 pub fn overload_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
-    let mut assignment = vec![UNPLACED; pods.len()];
-    let mut residual: Vec<ResourceVector> = nodes.iter().map(|n| n.allocatable).collect();
-    let mut free_devs: Vec<Vec<u32>> = nodes
-        .iter()
-        .map(|n| vec![1000; n.gpu_devices.unwrap_or(0) as usize])
-        .collect();
-    for pod_idx in pods_for_overload(pods) {
-        let pod = &pods[pod_idx];
-        if let Some((node_idx, chosen)) = best_overload_node(pod, nodes, &residual, &free_devs) {
-            assignment[pod_idx] = node_idx;
-            residual[node_idx] = residual[node_idx].subtract(pod.requests);
-            let milli = device_demand(pod).map_or(0, |s| s.milli);
-            for dev_idx in chosen {
-                free_devs[node_idx][dev_idx] -= milli;
-            }
+    overload_device_seed_with_groups(pods, nodes, &[])
+}
+
+/// Snapshot BFD placement for `--admission free` on `gpu_devices` clusters, packing
+/// `colocate: true` groups atomically and rolling back infeasible groups.
+///
+/// ```ignore
+/// let bp = overload_device_seed_with_groups(&pods, &nodes, &groups);
+/// ```
+pub fn overload_device_seed_with_groups(
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+) -> Blueprint {
+    let mut state = OverloadState::new(pods.len(), nodes);
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    let mut handled = vec![false; groups.len()];
+    let order = pods_for_overload(pods);
+    for &pod_idx in &order {
+        if let Some(g_idx) = colocate_of[pod_idx] {
+            place_colocate_overload(
+                &groups[g_idx].pod_indices,
+                &mut handled[g_idx],
+                pods,
+                nodes,
+                &mut state,
+            );
+            continue;
         }
+        place_single_overload(pod_idx, pods, nodes, &mut state);
     }
-    blueprint_from(assignment, pods, nodes.len())
+    rollback_overload_if_needed(pods, nodes, groups, &order, &mut state.assignment);
+    blueprint_from(state.assignment, pods, nodes.len())
+}
+
+fn place_single_overload(pod_idx: usize, pods: &[Pod], nodes: &[Node], state: &mut OverloadState) {
+    let pod = &pods[pod_idx];
+    let Some((node_idx, chosen)) =
+        best_overload_node(pod, nodes, &state.residual, &state.free_devs)
+    else {
+        return;
+    };
+    state.assignment[pod_idx] = node_idx;
+    state.residual[node_idx] = state.residual[node_idx].subtract(pod.requests);
+    let milli = device_demand(pod).map_or(0, |s| s.milli);
+    for dev_idx in chosen {
+        state.free_devs[node_idx][dev_idx] -= milli;
+    }
 }
 
 fn empty_blueprint(pods: &[Pod], num_nodes: usize) -> Blueprint {
@@ -134,10 +183,11 @@ fn blueprint_from(assignment: Vec<usize>, pods: &[Pod], num_nodes: usize) -> Blu
 fn smallest_feasible_prefix(
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
     node_rank: &[usize],
     pod_order: &[usize],
 ) -> Option<Vec<usize>> {
-    let full = try_pack_prefix(pods, nodes, node_rank, nodes.len(), pod_order);
+    let full = try_pack_prefix(pods, nodes, groups, node_rank, nodes.len(), pod_order);
     if full.contains(&UNPLACED) {
         return None;
     }
@@ -145,7 +195,7 @@ fn smallest_feasible_prefix(
     let mut best = full;
     while low < high {
         let mid = low + (high - low) / 2;
-        let candidate = try_pack_prefix(pods, nodes, node_rank, mid, pod_order);
+        let candidate = try_pack_prefix(pods, nodes, groups, node_rank, mid, pod_order);
         if !candidate.contains(&UNPLACED) {
             best = candidate;
             high = mid;
@@ -160,34 +210,47 @@ fn smallest_feasible_prefix(
 fn try_pack_prefix(
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
     node_rank: &[usize],
     prefix_len: usize,
     pod_order: &[usize],
 ) -> Vec<usize> {
     let scale = max_node_capacity(nodes);
-    let mut assignment = vec![UNPLACED; pods.len()];
-    let mut residual: Vec<ResourceVector> = nodes.iter().map(|n| n.allocatable).collect();
-    let mut ledger = DeviceLedger::new(nodes.len());
-    let mut used = vec![false; nodes.len()];
+    let mut state = PrefixState::new(pods.len(), nodes);
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    let mut handled = vec![false; groups.len()];
     let allowed = &node_rank[..prefix_len];
     for &pod_idx in pod_order {
+        if let Some(g_idx) = colocate_of[pod_idx] {
+            let members = &groups[g_idx].pod_indices;
+            place_colocate_prefix(
+                members,
+                &mut handled[g_idx],
+                pods,
+                nodes,
+                allowed,
+                scale,
+                &mut state,
+            );
+            continue;
+        }
         let chosen = best_aligned_node(
             &pods[pod_idx],
             nodes,
             allowed,
-            &residual,
-            &ledger,
-            &used,
+            &state.residual,
+            &state.ledger,
+            &state.used,
             scale,
         );
         if let Some(node_idx) = chosen {
-            assignment[pod_idx] = node_idx;
-            residual[node_idx] = residual[node_idx].subtract(pods[pod_idx].requests);
-            ledger.record(node_idx, &pods[pod_idx]);
-            used[node_idx] = true;
+            state.assignment[pod_idx] = node_idx;
+            state.residual[node_idx] = state.residual[node_idx].subtract(pods[pod_idx].requests);
+            state.ledger.record(node_idx, &pods[pod_idx]);
+            state.used[node_idx] = true;
         }
     }
-    assignment
+    state.assignment
 }
 
 /// Pick the allowed node with highest Tetris dot-product alignment minus device stranding.
@@ -222,7 +285,7 @@ fn best_aligned_node(
     best_node
 }
 
-fn alignment_score(
+pub(crate) fn alignment_score(
     req: ResourceVector,
     rem: ResourceVector,
     active: bool,
@@ -238,10 +301,18 @@ fn assign_overflow_fallbacks(
     assignment: &mut [usize],
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
     pod_order: &[usize],
 ) {
+    let colocate_of = colocate_group_index(pods.len(), groups);
     for &pod_idx in pod_order {
         if assignment[pod_idx] != UNPLACED {
+            continue;
+        }
+        if let Some(g_idx) = colocate_of[pod_idx] {
+            let members = &groups[g_idx].pod_indices;
+            let fallback = fallback_group_node(pods, members, nodes);
+            members.iter().for_each(|&m| assignment[m] = fallback);
             continue;
         }
         let fallback = (0..nodes.len())
@@ -364,7 +435,7 @@ fn is_tighter_overload(
         .is_lt()
 }
 
-fn pick_tightest_devices(pod: &Pod, free_on_node: &[u32]) -> Option<(u32, Vec<usize>)> {
+pub(crate) fn pick_tightest_devices(pod: &Pod, free_on_node: &[u32]) -> Option<(u32, Vec<usize>)> {
     let Some(share) = device_demand(pod) else {
         return Some((0, Vec::new()));
     };

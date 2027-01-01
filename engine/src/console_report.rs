@@ -407,7 +407,7 @@ fn print_infeasible_outcome(
     }
     if gang_penalty > 1e-9 {
         println!(
-            "  {bang} {}: one or more Pod groups could not meet min_members",
+            "  {bang} {}: one or more Pod groups did not meet min_members or colocate rules",
             s.bold("groups")
         );
     }

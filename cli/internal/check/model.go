@@ -18,11 +18,19 @@ type EffectiveNode struct {
 	GPUDevices int
 }
 
+// CheckOptions configures optional constraint verification behavior.
+type CheckOptions struct {
+	PackMemoryBy string
+}
+
 // UnrolledPod holds one replica of a workload declaration with resolved targets.
 type UnrolledPod struct {
 	Identity       string
 	Declaration    string
 	Requests       ir.Vector8D
+	LimitsRAM      float64
+	HasLimitsRAM   bool
+	Usage          *ir.Usage
 	GPUDevices     int
 	GPUMilli       int
 	HasGPUMilli    bool
@@ -70,11 +78,18 @@ type Report struct {
 	PlacementProblems   []string
 	GangViolations      []string
 	AdmissionMode       string
+	PackMemoryBy        string
+	MemoryLimits        map[string]ir.NodeMemoryLimits
+	OvercommittedNodes  []string
+	MemoryWarnings      []string
 	GPUPlaced           float64
 	GPUCapacity         float64
 	InOrderViolations   []InOrderViolation
 	Nodes               []EffectiveNode
 	NodeLoads           map[string]*NodeLoad
+	HasUsage            bool
+	ClusterDivergence   ClusterDivergence
+	NodeDivergence      map[string]NodeDivergence
 }
 
 // HasHardViolations reports whether any hard constraint or admission rule failed.

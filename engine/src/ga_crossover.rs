@@ -10,7 +10,8 @@ use rand::Rng;
 use rand::rngs::StdRng;
 
 use crate::ga_mutation::place_on_fitting_node;
-use crate::model::{Blueprint, Node, Pod, UNPLACED};
+use crate::gangs::{colocate_group_index, crossover_colocate_group};
+use crate::model::{Blueprint, Node, Pod, PodGroup, UNPLACED};
 use crate::packing::Packing;
 
 /// Breed one child from `p1` and `p2` while keeping feasible parents within capacity.
@@ -60,8 +61,37 @@ pub fn crossover_within_capacity(
     nodes: &[Node],
     rng: &mut StdRng,
 ) -> Blueprint {
+    crossover_within_capacity_with_groups(free_admission, p1, p2, pods, nodes, &[], rng)
+}
+
+/// Breed one child from `p1` and `p2`, keeping feasible parents within capacity and
+/// crossing over `colocate: true` groups atomically.
+///
+/// ```ignore
+/// let child = crossover_within_capacity_with_groups(false, &p1, &p2, &pods, &nodes, &groups, &mut rng);
+/// ```
+pub fn crossover_within_capacity_with_groups(
+    free_admission: bool,
+    p1: &Blueprint,
+    p2: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    rng: &mut StdRng,
+) -> Blueprint {
     let mut packing = Packing::new(pods, nodes);
-    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment);
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    for group in groups.iter().filter(|g| g.colocate) {
+        crossover_colocate_group(
+            &mut packing,
+            free_admission,
+            group,
+            &p1.assignment,
+            &p2.assignment,
+            rng,
+        );
+    }
+    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment, &colocate_of);
     for pod_idx in differing {
         resolve_differing_gene(
             &mut packing,
@@ -81,9 +111,17 @@ pub fn crossover_within_capacity(
 }
 
 /// Place genes where `a == b` (when feasible) and return indices where `a != b`.
-fn place_agreed_genes(packing: &mut Packing, a: &[usize], b: &[usize]) -> Vec<usize> {
+fn place_agreed_genes(
+    packing: &mut Packing,
+    a: &[usize],
+    b: &[usize],
+    colocate_of: &[Option<usize>],
+) -> Vec<usize> {
     let mut differing = Vec::new();
     for (pod_idx, (&na, &nb)) in a.iter().zip(b.iter()).enumerate() {
+        if colocate_of[pod_idx].is_some() {
+            continue;
+        }
         if na != nb {
             differing.push(pod_idx);
         } else if na != UNPLACED && packing.fits(pod_idx, na) {

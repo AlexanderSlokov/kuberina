@@ -7,8 +7,9 @@
 //! Complexity: O(k·log(k) + k·m) — from PAPER.md §4.2.
 
 use crate::csp::can_place_pod_on_node;
+use crate::gangs::{colocate_group_index, fallback_group_node, fits_group_raw};
 use crate::gpu_devices::DeviceLedger;
-use crate::model::{Blueprint, FfdWeights, Node, Pod, ResourceVector, placements};
+use crate::model::{Blueprint, FfdWeights, Node, Pod, PodGroup, ResourceVector, placements};
 
 /// Largest capacity present in the cluster, per dimension.
 ///
@@ -169,55 +170,100 @@ pub fn ffd_order(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Vec<usiz
 /// assert_eq!(bp.assignment, vec![0]);
 /// ```
 pub fn ffd_warmstart(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Blueprint {
-    let num_pods = pods.len();
-    let num_nodes = nodes.len();
+    ffd_warmstart_with_groups(pods, nodes, &[], weights)
+}
 
+/// Generate a feasible initial blueprint using FFD while packing `colocate: true`
+/// groups atomically onto a single eligible node.
+///
+/// ```ignore
+/// let bp = ffd_warmstart_with_groups(&pods, &nodes, &groups, &FfdWeights::default());
+/// ```
+pub fn ffd_warmstart_with_groups(
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    weights: &FfdWeights,
+) -> Blueprint {
     let sorted_indices = ffd_order(pods, nodes, weights);
-
-    let mut assignment = vec![0_usize; num_pods];
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    let mut handled = vec![false; groups.len()];
+    let mut assignment = vec![0_usize; pods.len()];
     let mut residual: Vec<ResourceVector> = nodes.iter().map(|n| n.allocatable).collect();
-    let mut devices = DeviceLedger::new(num_nodes);
+    let mut devices = DeviceLedger::new(nodes.len());
 
     for pod_idx in sorted_indices {
-        let mut placed = false;
-        for node_idx in 0..num_nodes {
-            if !can_place_pod_on_node(&pods[pod_idx], &nodes[node_idx]) {
-                continue;
+        if let Some(g_idx) = colocate_of[pod_idx] {
+            if !handled[g_idx] {
+                handled[g_idx] = true;
+                place_colocate_ffd(
+                    &groups[g_idx].pod_indices,
+                    pods,
+                    nodes,
+                    &mut assignment,
+                    &mut residual,
+                    &mut devices,
+                );
             }
-            if !residual[node_idx].fits(pods[pod_idx].requests) {
-                continue;
-            }
-            if !devices.admits(&nodes[node_idx], node_idx, &pods[pod_idx]) {
-                continue;
-            }
-
-            assignment[pod_idx] = node_idx;
-            residual[node_idx] = residual[node_idx].subtract(pods[pod_idx].requests);
-            devices.record(node_idx, &pods[pod_idx]);
-            placed = true;
-            break;
+            continue;
         }
-
-        if !placed {
-            // WHY: pod cannot fit anywhere — fallback to the first node that matches selector/taint.
-            // This prevents adding artificial Selector violations which the GA cannot mutate out of
-            // due to massive capacity penalty spikes.
-            let fallback = (0..num_nodes)
-                .find(|&i| crate::csp::can_place_pod_on_node(&pods[pod_idx], &nodes[i]))
-                .unwrap_or(0);
-
-            assignment[pod_idx] = fallback;
-            residual[fallback] = residual[fallback].subtract(pods[pod_idx].requests);
-            devices.record(fallback, &pods[pod_idx]);
-        }
+        place_single_ffd(
+            pod_idx,
+            pods,
+            nodes,
+            &mut assignment,
+            &mut residual,
+            &mut devices,
+        );
     }
 
-    let node_load = compute_node_loads(&assignment, pods, num_nodes);
+    let node_load = compute_node_loads(&assignment, pods, nodes.len());
     Blueprint {
         assignment,
         fitness: 0.0,
         node_load,
         scorecard: Default::default(),
+    }
+}
+
+fn place_single_ffd(
+    pod_idx: usize,
+    pods: &[Pod],
+    nodes: &[Node],
+    assignment: &mut [usize],
+    residual: &mut [ResourceVector],
+    devices: &mut DeviceLedger,
+) {
+    let fit = (0..nodes.len()).find(|&n| {
+        can_place_pod_on_node(&pods[pod_idx], &nodes[n])
+            && residual[n].fits(pods[pod_idx].requests)
+            && devices.admits(&nodes[n], n, &pods[pod_idx])
+    });
+    let chosen = fit.unwrap_or_else(|| {
+        (0..nodes.len())
+            .find(|&n| can_place_pod_on_node(&pods[pod_idx], &nodes[n]))
+            .unwrap_or(0)
+    });
+    assignment[pod_idx] = chosen;
+    residual[chosen] = residual[chosen].subtract(pods[pod_idx].requests);
+    devices.record(chosen, &pods[pod_idx]);
+}
+
+fn place_colocate_ffd(
+    members: &[usize],
+    pods: &[Pod],
+    nodes: &[Node],
+    assignment: &mut [usize],
+    residual: &mut [ResourceVector],
+    devices: &mut DeviceLedger,
+) {
+    let fit = (0..nodes.len())
+        .find(|&n| fits_group_raw(pods, members, &nodes[n], n, residual[n], devices));
+    let chosen = fit.unwrap_or_else(|| fallback_group_node(pods, members, nodes));
+    for &pod_idx in members {
+        assignment[pod_idx] = chosen;
+        residual[chosen] = residual[chosen].subtract(pods[pod_idx].requests);
+        devices.record(chosen, &pods[pod_idx]);
     }
 }
 

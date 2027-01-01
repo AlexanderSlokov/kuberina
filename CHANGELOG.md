@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Per-node memory `requests`-vs-`usage` divergence in `kuberina check --html` (`K-1`,
+  `cli/internal/check/divergence.go`, `cli/internal/check/html.go`).** Added a per-node
+  `requests`-vs-`usage` divergence display alongside the utilization heatmap in
+  `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
+  [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). When no workload declares
+  `usage`, all HTML and console outputs remain byte-for-byte identical.
+- **Memory packing forwarding and independent verification in `kuberina` (`M-3`,
+  `cli/internal/ir/`, `cli/internal/solve/`, `cli/internal/check/memory.go`,
+  `cli/cmd/kuberina/`, `README.md`, `docs/references/ir-v1.md` §4,
+  `docs/references/sessions/2027-01-01-m3-memory-packing.md`).** Forwarded
+  `--pack-memory-by` in `kuberina solve`, added `--pack-memory-by` and independent
+  per-Pod memory packing and per-node `memoryLimits` verification in `kuberina check`,
+  updated `--headroom` help text and documentation, and recorded 16-Pod fixture and MSC
+  Irina checks (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)).
+- **Pod group enforcement, verification, and MSC Irina gangs (`B-2`,
+  `engine/src/gangs.rs`, `engine/src/gang_packing.rs`, `engine/src/gang_ga.rs`,
+  `cli/internal/check/gangs.go`, `bench/gen_irina_testdata.py`,
+  `docs/references/sessions/2027-01-01-b2-irina-gangs.md`).** Added Pod group
+  `min_members`, `colocate`, and `group.nodeSelector` enforcement in `kuberina-engine` and
+  independent verification in `kuberina check`, added 4 Pod groups (`2,722` Pods total) to
+  the MSC Irina benchmark dataset, and recorded updated FFD and GA baselines with zero
+  hard constraint violations ([#9](https://github.com/AlexanderSlokov/kuberina/issues/9)).
 - **Indexed and delta fitness evaluation in `kuberina-engine` (`S-1`,
   `engine/src/fitness_index.rs`, `engine/src/fitness_delta.rs`,
   `docs/references/sessions/2027-01-01-s1-indexed-fitness.md`).** Resolved affinity and

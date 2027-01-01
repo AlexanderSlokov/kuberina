@@ -107,12 +107,16 @@ func expandDeclaration(ns string, decl ir.Pod) ([]UnrolledPod, error) {
 	if err != nil {
 		return nil, err
 	}
+	limitsRAM, hasLimitsRAM := extractLimitsRAM(decl.Limits)
 	out := make([]UnrolledPod, 0, total)
 	for i := 0; i < total; i++ {
 		out = append(out, UnrolledPod{
 			Identity:       ns + "/" + ReplicaName(decl.Name, i, total),
 			Declaration:    declarationID,
 			Requests:       req,
+			LimitsRAM:      limitsRAM,
+			HasLimitsRAM:   hasLimitsRAM,
+			Usage:          decl.Usage,
 			GPUDevices:     gpuDevices,
 			GPUMilli:       decl.GPUMilli,
 			HasGPUMilli:    hasMilli,
@@ -125,6 +129,13 @@ func expandDeclaration(ns string, decl ir.Pod) ([]UnrolledPod, error) {
 		})
 	}
 	return out, nil
+}
+
+func extractLimitsRAM(limits *ir.Limits) (float64, bool) {
+	if limits == nil || !limits.HasRAM {
+		return 0, false
+	}
+	return limits.RAM, true
 }
 
 func wrapRawTargets(raw []string) [][]string {

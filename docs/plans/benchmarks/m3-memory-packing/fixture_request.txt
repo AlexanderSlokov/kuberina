@@ -1,0 +1,87 @@
+$ ./bin/kuberina solve --no-color --engine engine/target/release/kuberina-engine --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --out /tmp/m3_fixture/bp_request.yaml --pack-memory-by request --no-ga
+Loaded 1 nodes, 0 DaemonSets, 16 Pods, 0 groups
+Timing: load 0.01 s
+Phase 1 (FFD): seed fitness = 26.0000
+Timing: Phase 1 0.00 s
+Phase 2 (GA): skipped (--no-ga)
+Fitness: 26.0000 (0.02s)
+
+Kuberina calculated the following placement:
+
+  + node-a  (CPU 16.00/32.00 [50%], RAM 64.00/64.00 GiB [100%])
+      + apps/worker-0000
+      + apps/worker-0001
+      + apps/worker-0002
+      + apps/worker-0003
+      + apps/worker-0004
+      + apps/worker-0005
+      + apps/worker-0006
+      + apps/worker-0007
+      + apps/worker-0008
+      + apps/worker-0009
+      + apps/worker-0010
+      + apps/worker-0011
+      + apps/worker-0012
+      + apps/worker-0013
+      + apps/worker-0014
+      + apps/worker-0015
+
+
+Blueprint: 16 Pods placed, 1 of 1 node used, 0 empty.
+Warnings:  1 active node overcommitted on memory limits (sum of limits.ram exceeds allocatable.ram).
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the blueprint to: /tmp/m3_fixture/bp_request.yaml
+
+To write manifests pinned to these nodes, run:
+    kuberina render --blueprint "/tmp/m3_fixture/bp_request.yaml" --out <dir> <manifests>
+
+Kuberina checked the blueprint:
+  + 16 Pods placed on 1 of 1 node.
+  Memory overcommit: 1 node has memory limits above allocatable RAM (node-a)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+EXIT_CODE: 0
+
+=== bp_request.yaml ===
+apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 16
+  activeNodes: 1
+solution:
+  apps/worker-0000: node-a
+  apps/worker-0001: node-a
+  apps/worker-0002: node-a
+  apps/worker-0003: node-a
+  apps/worker-0004: node-a
+  apps/worker-0005: node-a
+  apps/worker-0006: node-a
+  apps/worker-0007: node-a
+  apps/worker-0008: node-a
+  apps/worker-0009: node-a
+  apps/worker-0010: node-a
+  apps/worker-0011: node-a
+  apps/worker-0012: node-a
+  apps/worker-0013: node-a
+  apps/worker-0014: node-a
+  apps/worker-0015: node-a
+memoryLimits:
+  node-a:
+    limits: 128
+    allocatable: 64
+    overcommitted: true
+
+$ ./bin/kuberina check --no-color --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --blueprint /tmp/m3_fixture/bp_request.yaml --pack-memory-by request
+Kuberina checked the blueprint:
+  + 16 Pods placed on 1 of 1 node.
+  Memory overcommit: 1 node has memory limits above allocatable RAM (node-a)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+CHECK_EXIT_CODE: 0

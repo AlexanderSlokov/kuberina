@@ -1,7 +1,9 @@
 //! Feasibility verdict classification and dimension overflow ranking (#17).
 
 use kuberina_engine::csp::{compute_overflow_by_dimension, compute_selector_violations};
-use kuberina_engine::model::{Blueprint, Node, Pod, ResourceVector};
+use kuberina_engine::gangs::evaluate_gang_penalty;
+use kuberina_engine::model::{Blueprint, Node, Pod, PodGroup, ResourceVector};
+use kuberina_engine::phase1_ffd::compute_node_loads;
 
 /// Feasibility outcome of a generated placement (#17).
 pub enum Verdict {
@@ -29,6 +31,7 @@ impl Verdict {
 }
 
 /// Classify `best` against real post-DaemonSet capacities and `--headroom` capacities.
+#[allow(dead_code)]
 pub fn classify(
     best: &Blueprint,
     pods: &[Pod],
@@ -36,14 +39,40 @@ pub fn classify(
     planning_nodes: &[Node],
     headroom: Option<f64>,
 ) -> Verdict {
+    classify_with_groups(best, pods, net_nodes, planning_nodes, &[], false, headroom)
+}
+
+/// Classify `best` against real capacities, selectors, Pod group rules, and `--headroom`.
+pub fn classify_with_groups(
+    best: &Blueprint,
+    pods: &[Pod],
+    net_nodes: &[Node],
+    planning_nodes: &[Node],
+    groups: &[PodGroup],
+    free_admission: bool,
+    headroom: Option<f64>,
+) -> Verdict {
     let real_over = compute_overflow_by_dimension(&best.assignment, pods, net_nodes);
     let selector_violations = compute_selector_violations(&best.assignment, pods, net_nodes);
-    if total_of(&real_over) > 1e-9 || selector_violations > 0 || best.scorecard.gang_penalty > 1e-9
-    {
+    let real_loads = compute_node_loads(&best.assignment, pods, net_nodes.len());
+    let gang_penalty = evaluate_gang_penalty(
+        &best.assignment,
+        &real_loads,
+        pods,
+        net_nodes,
+        groups,
+        free_admission,
+    )
+    .max(if groups.is_empty() {
+        best.scorecard.gang_penalty
+    } else {
+        0.0
+    });
+    if total_of(&real_over) > 1e-9 || selector_violations > 0 || gang_penalty > 1e-9 {
         return Verdict::Infeasible {
             over: real_over,
             selector_violations,
-            gang_penalty: best.scorecard.gang_penalty,
+            gang_penalty,
         };
     }
     let Some(pct) = headroom else {

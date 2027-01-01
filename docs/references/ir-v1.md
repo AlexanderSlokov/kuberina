@@ -183,7 +183,10 @@ that accepts only `ram`:
 | `ram` | memory quantity (GiB) | no | absent |
 
 `limits.ram` parses like `requests.ram` (§1). An unknown key inside `limits` is an error
-that names the incorrect key.
+that names the incorrect key. When `--pack-memory-by limit` is used, each Pod packs at
+`max(requests.ram, limits.ram)` (with a warning and fallback to `requests.ram` if
+`limits.ram` is absent). When any workload declares `limits.ram`, the Blueprint
+document reports per-node `memoryLimits` (§4).
 
 ### 3.1 Replica unrolling
 
@@ -307,7 +310,10 @@ usage:
 Each percentile is a full resource block and parses like `requests`. An absent
 percentile stays absent and does not become zero. `exceeded_request_fraction` records
 how often usage exceeds the request: a workload whose `p99` is below its request can
-still exceed that request during short spikes.
+still exceed that request during short spikes. When `--pack-memory-by usage-p99` or
+`--pack-memory-by usage-peak` is used, each Pod packs at `max(requests.ram,
+usage.p99.ram)` or `max(requests.ram, usage.peak.ram)`, and keeps `requests.ram` when
+that percentile is absent.
 
 ### 3.4 GPU devices
 
@@ -391,11 +397,42 @@ solution:
 | `metadata.activeNodes` | integer | distinct nodes used |
 | `metadata.admission` | string, optional | `in-order` or `free` when the planner was allowed to leave Pods unplaced (§4.1); absent otherwise |
 | `metadata.unplaced` | integer, optional | number of entries in `unplaced`; present with `metadata.admission` |
+| `metadata.packMemoryBy` | string, optional | `usage-p99`, `usage-peak`, or `limit` when a non-default `--pack-memory-by` mode was used; absent for `request` (default) |
 | `solution` | map[string]string | `namespace/podname` → node name, one entry per placed pod |
 | `unplaced` | list[string], optional | identities of the Pods the planner declined; present with `metadata.admission` |
+| `memoryLimits` | map[string]object, optional | per-node memory-limit summary keyed by active node name (sorted alphabetically); present when any workload declares `limits.ram` |
 
 Every unrolled Pod appears exactly once, either in `solution` or in `unplaced`. Without
 `metadata.admission`, `unplaced` is absent and `solution` holds every Pod.
+
+When `memoryLimits` is present, it contains `{}` if zero nodes are active, or one entry
+per active node with these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `limits` | float (GiB) | sum of `limits.ram` for all Pods placed on the node (`0` for Pods without `limits.ram`) |
+| `allocatable` | float (GiB) | net node `allocatable.ram` after DaemonSet subtraction (Phase 0) |
+| `overcommitted` | boolean | `true` when `limits` exceeds `allocatable` |
+
+Example with `--pack-memory-by usage-p99` and `limits.ram`:
+
+```yaml
+apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 2
+  activeNodes: 1
+  packMemoryBy: usage-p99
+solution:
+  ai/worker-0000: gpu-008
+  ai/worker-0001: gpu-008
+memoryLimits:
+  gpu-008:
+    limits: 160
+    allocatable: 128
+    overcommitted: true
+```
 
 An infeasible blueprint additionally carries a comment banner at the top of the file.
 Consumers must treat `metadata.feasible: false` as refusal to apply, not as a warning.

@@ -10,6 +10,7 @@ use crate::fitness::{
     breach_surcharge, compute_fragmentation, compute_utilization_variance, count_active_nodes,
     gang_penalty_raw,
 };
+use crate::gangs::has_admission;
 use crate::gpu_devices::device_overflow_per_node;
 use crate::gpu_stranding::stranded_gpu;
 use crate::model::{
@@ -94,7 +95,14 @@ impl FitnessIndex {
             owned = compute_node_loads(&bp.assignment, pods, nodes.len());
             &owned
         };
-        let mut sc = self.hard_scorecard(&bp.assignment, loads, pods, nodes, groups);
+        let mut sc = self.hard_scorecard(
+            &bp.assignment,
+            loads,
+            pods,
+            nodes,
+            groups,
+            has_admission(weights),
+        );
         let pen = sc.capacity_penalty
             + sc.selector_penalty
             + sc.gang_penalty
@@ -138,10 +146,11 @@ impl FitnessIndex {
         pods: &[Pod],
         nodes: &[Node],
         groups: &[PodGroup],
+        free_admission: bool,
     ) -> Scorecard {
         let over = overflow_from_loads(loads, assignment, pods, nodes, self.has_gpu_devices);
         let sel = compute_selector_violations(assignment, pods, nodes);
-        let gang = gang_penalty_raw(assignment, loads, pods, nodes, groups);
+        let gang = gang_penalty_raw(assignment, loads, pods, nodes, groups, free_admission);
         scorecard_from_hard(over, sel, gang)
     }
 

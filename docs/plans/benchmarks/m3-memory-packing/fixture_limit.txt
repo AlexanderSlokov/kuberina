@@ -1,0 +1,167 @@
+=== Mandatory mode (--pack-memory-by limit --no-ga) ===
+$ ./bin/kuberina solve --no-color --engine engine/target/release/kuberina-engine --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --out /tmp/m3_fixture/bp_limit.yaml --pack-memory-by limit --no-ga
+Loaded 1 nodes, 0 DaemonSets, 16 Pods, 0 groups
+Timing: load 0.01 s
+Phase 1 (FFD): seed fitness = 1640026.0000
+Timing: Phase 1 0.01 s
+Phase 2 (GA): skipped (--no-ga)
+Fitness: 1640026.0000 (0.03s)
+
+Kuberina attempted the following placement:
+
+  + node-a  (CPU 16.00/32.00 [50%], RAM 128.00/64.00 GiB [200%])
+      + apps/worker-0000
+      + apps/worker-0001
+      + apps/worker-0002
+      + apps/worker-0003
+      + apps/worker-0004
+      + apps/worker-0005
+      + apps/worker-0006
+      + apps/worker-0007
+      + apps/worker-0008
+      + apps/worker-0009
+      + apps/worker-0010
+      + apps/worker-0011
+      + apps/worker-0012
+      + apps/worker-0013
+      + apps/worker-0014
+      + apps/worker-0015
+
+
+Error: Cannot place all 16 Pods on the given 1 node.
+  ! ram: needs 64.00 more GiB than available
+
+─────────────────────────────────────────────────────────────────────────────
+
+Wrote failed assignment for inspection to: /tmp/m3_fixture/bp_limit.yaml
+
+Do not deploy this file ("kuberina render" will reject it). Add nodes or lower Pod requests.
+kuberina: kuberina-engine reported an infeasible placement or input error
+EXIT_CODE: 1
+
+=== bp_limit.yaml (mandatory) ===
+# INFEASIBLE: this placement exceeds node capacity.
+# Written for inspection only. Do not deploy. Check the engine output.
+apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: false
+  pods: 16
+  activeNodes: 1
+  packMemoryBy: limit
+solution:
+  apps/worker-0000: node-a
+  apps/worker-0001: node-a
+  apps/worker-0002: node-a
+  apps/worker-0003: node-a
+  apps/worker-0004: node-a
+  apps/worker-0005: node-a
+  apps/worker-0006: node-a
+  apps/worker-0007: node-a
+  apps/worker-0008: node-a
+  apps/worker-0009: node-a
+  apps/worker-0010: node-a
+  apps/worker-0011: node-a
+  apps/worker-0012: node-a
+  apps/worker-0013: node-a
+  apps/worker-0014: node-a
+  apps/worker-0015: node-a
+memoryLimits:
+  node-a:
+    limits: 128
+    allocatable: 64
+    overcommitted: true
+
+$ ./bin/kuberina check --no-color --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --blueprint /tmp/m3_fixture/bp_limit.yaml --pack-memory-by limit
+Kuberina checked the blueprint:
+  + 16 Pods placed on 1 of 1 node.
+  ! RAM: 64.00 over capacity
+  Memory overcommit: 1 node has memory limits above allocatable RAM (node-a)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check failed: hard constraint violations found.
+kuberina: blueprint failed constraint check
+CHECK_EXIT_CODE: 1
+
+=== Free admission mode (--pack-memory-by limit --admission free --no-ga) ===
+$ ./bin/kuberina solve --no-color --engine engine/target/release/kuberina-engine --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --out /tmp/m3_fixture/bp_limit_free.yaml --pack-memory-by limit --admission free --no-ga
+Loaded 1 nodes, 0 DaemonSets, 16 Pods, 0 groups
+Timing: load 0.01 s
+Unplaced-Pod weights: 212.0000 per Pod, 0.0000 per GPU
+Phase 1 (FFD): seed fitness = 1730.0000
+Timing: Phase 1 0.00 s
+Phase 2 (GA): skipped (--no-ga)
+Fitness: 1730.0000 (0.03s)
+
+Kuberina calculated the following placement:
+
+  + node-a  (CPU 8.00/32.00 [25%], RAM 64.00/64.00 GiB [100%])
+      + apps/worker-0000
+      + apps/worker-0001
+      + apps/worker-0002
+      + apps/worker-0003
+      + apps/worker-0004
+      + apps/worker-0005
+      + apps/worker-0006
+      + apps/worker-0007
+
+
+Blueprint: 8 Pods placed, 8 unplaced (admission: free), 1 of 1 node used.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the partial blueprint to: /tmp/m3_fixture/bp_limit_free.yaml
+
+Note: 8 Pods are listed under "unplaced:". "kuberina render" rejects partial blueprints.
+
+Kuberina checked the blueprint:
+  + 8 Pods placed, 8 unplaced (admission: free), 1 of 1 node used.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+EXIT_CODE: 0
+
+=== bp_limit_free.yaml ===
+apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 8
+  activeNodes: 1
+  admission: free
+  unplaced: 8
+  packMemoryBy: limit
+solution:
+  apps/worker-0000: node-a
+  apps/worker-0001: node-a
+  apps/worker-0002: node-a
+  apps/worker-0003: node-a
+  apps/worker-0004: node-a
+  apps/worker-0005: node-a
+  apps/worker-0006: node-a
+  apps/worker-0007: node-a
+unplaced:
+  - apps/worker-0008
+  - apps/worker-0009
+  - apps/worker-0010
+  - apps/worker-0011
+  - apps/worker-0012
+  - apps/worker-0013
+  - apps/worker-0014
+  - apps/worker-0015
+memoryLimits:
+  node-a:
+    limits: 64
+    allocatable: 64
+    overcommitted: false
+
+$ ./bin/kuberina check --no-color --infra /tmp/m3_fixture/infra.yaml --workloads /tmp/m3_fixture/workloads.yaml --blueprint /tmp/m3_fixture/bp_limit_free.yaml --pack-memory-by limit
+Kuberina checked the blueprint:
+  + 8 Pods placed, 8 unplaced (admission: free), 1 of 1 node used.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+CHECK_EXIT_CODE: 0

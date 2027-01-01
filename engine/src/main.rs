@@ -18,11 +18,11 @@ use console_report::{ReportContext, write_and_report_blueprint};
 use headroom::{reserve_headroom, validate_headroom};
 use kuberina_engine::admission::{
     Admission, admit_in_order, admit_in_order_without_repair, enforce_in_order_rule,
-    ffd_with_admission,
+    ffd_with_admission_with_groups,
 };
 use kuberina_engine::admission_ir::arrival_order;
 use kuberina_engine::blueprint_yaml::BlueprintVerdict;
-use kuberina_engine::device_bfd::consolidating_device_seed;
+use kuberina_engine::device_bfd::consolidating_device_seed_with_groups;
 use kuberina_engine::fitness::compute_fitness;
 use kuberina_engine::gpu_ir::check_device_inputs;
 use kuberina_engine::memory_pack::{PackMemoryBy, apply_memory_packing};
@@ -31,11 +31,11 @@ use kuberina_engine::model::{
 };
 use kuberina_engine::parser::{load_infra, load_workloads};
 use kuberina_engine::phase0::pre_deduct_daemonsets;
-use kuberina_engine::phase1_ffd::ffd_warmstart;
+use kuberina_engine::phase1_ffd::ffd_warmstart_with_groups;
 use kuberina_engine::phase2_ga::{GaOutcome, run_ga};
 use kuberina_engine::unplaced_term::derive_unplaced_weights;
 use terminal_style::Palette;
-use verdict::{Verdict, classify};
+use verdict::{Verdict, classify_with_groups};
 
 #[derive(Parser)]
 #[command(
@@ -187,6 +187,7 @@ fn run_engine(
         switches.no_repair,
         &pods,
         &planning_nodes,
+        &groups,
     );
     score(&mut seed, &pods, &planning_nodes, &groups, &fitness_weights);
     eprintln!("Phase 1 (FFD): seed fitness = {:.4}", seed.fitness);
@@ -207,6 +208,7 @@ fn run_engine(
         &pods,
         &net_nodes,
         &planning_nodes,
+        &groups,
         daemon_sets.len(),
         headroom,
         admission,
@@ -257,6 +259,7 @@ fn finish_and_exit(
     pods: &[Pod],
     net_nodes: &[Node],
     planning_nodes: &[Node],
+    groups: &[PodGroup],
     daemonset_count: usize,
     headroom: Option<f64>,
     admission: Option<Admission>,
@@ -266,7 +269,15 @@ fn finish_and_exit(
     start: Instant,
 ) {
     let elapsed = start.elapsed().as_secs_f64();
-    let verdict = classify(best, pods, net_nodes, planning_nodes, headroom);
+    let verdict = classify_with_groups(
+        best,
+        pods,
+        net_nodes,
+        planning_nodes,
+        groups,
+        admission.is_some(),
+        headroom,
+    );
     let written = BlueprintVerdict {
         feasible: !matches!(verdict, Verdict::Infeasible { .. }),
         admission,
@@ -335,15 +346,18 @@ fn seed_blueprint(
     no_repair: bool,
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
 ) -> Blueprint {
     let ffd_weights = FfdWeights::default();
     match (admission, order) {
         (Some(Admission::InOrder), Some(ord)) => walk_seed(ord, no_repair, pods, nodes),
-        (Some(Admission::Free), _) => ffd_with_admission(pods, nodes, &ffd_weights),
-        _ if nodes.iter().any(|n| n.gpu_devices.is_some()) => {
-            consolidating_device_seed(pods, nodes)
+        (Some(Admission::Free), _) => {
+            ffd_with_admission_with_groups(pods, nodes, groups, &ffd_weights)
         }
-        _ => ffd_warmstart(pods, nodes, &ffd_weights),
+        _ if nodes.iter().any(|n| n.gpu_devices.is_some()) => {
+            consolidating_device_seed_with_groups(pods, nodes, groups)
+        }
+        _ => ffd_warmstart_with_groups(pods, nodes, groups, &ffd_weights),
     }
 }
 

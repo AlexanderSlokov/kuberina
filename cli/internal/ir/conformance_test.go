@@ -3,8 +3,11 @@ package ir
 import (
 	"math"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const goldenInfraYAML = `apiVersion: kuberina.io/v1
@@ -267,6 +270,66 @@ unplaced:
 	}
 	if bp.Metadata.Feasible || len(bp.Unplaced) != 1 {
 		t.Fatalf("unexpected blueprint fields: %+v", bp)
+	}
+}
+
+func TestBlueprintPackMemoryByAndMemoryLimitsRoundTrip(t *testing.T) {
+	body := `apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 2
+  activeNodes: 1
+  packMemoryBy: usage-p99
+solution:
+  ai/a-0: node-a
+  ai/b-0: node-a
+memoryLimits:
+  node-a:
+    limits: 16
+    allocatable: 12
+    overcommitted: true
+`
+	bp, err := ParseBlueprintDocument([]byte(body), "bp-mem.yaml")
+	if err != nil {
+		t.Fatalf("ParseBlueprintDocument: %v", err)
+	}
+	if bp.Metadata.PackMemoryBy != "usage-p99" {
+		t.Fatalf("PackMemoryBy = %q, want usage-p99", bp.Metadata.PackMemoryBy)
+	}
+	wantLimits := map[string]NodeMemoryLimits{
+		"node-a": {Limits: 16, Allocatable: 12, Overcommitted: true},
+	}
+	if !reflect.DeepEqual(bp.MemoryLimits, wantLimits) {
+		t.Fatalf("MemoryLimits = %+v, want %+v", bp.MemoryLimits, wantLimits)
+	}
+	encoded, err := yaml.Marshal(bp)
+	if err != nil {
+		t.Fatalf("yaml.Marshal: %v", err)
+	}
+	roundTrip, err := ParseBlueprintDocument(encoded, "roundtrip.yaml")
+	if err != nil {
+		t.Fatalf("ParseBlueprintDocument round-trip: %v", err)
+	}
+	if roundTrip.Metadata.PackMemoryBy != "usage-p99" || !reflect.DeepEqual(roundTrip.MemoryLimits, wantLimits) {
+		t.Fatalf("round-trip mismatch: %+v", roundTrip)
+	}
+}
+
+func TestBlueprintOmitsEmptyPackMemoryByAndMemoryLimitsOnMarshal(t *testing.T) {
+	bp := &Blueprint{
+		APIVersion: APIVersion,
+		Kind:       KindBlueprint,
+		Metadata:   BlueprintMetadata{Feasible: true, Pods: 1, ActiveNodes: 1},
+		Solution:   map[string]string{"ai/a-0": "node-a"},
+	}
+	encoded, err := yaml.Marshal(bp)
+	if err != nil {
+		t.Fatalf("yaml.Marshal: %v", err)
+	}
+	text := string(encoded)
+	if strings.Contains(text, "packMemoryBy") || strings.Contains(text, "memoryLimits") {
+		t.Fatalf("unexpected empty memory fields in marshaled YAML:\n%s", text)
 	}
 }
 

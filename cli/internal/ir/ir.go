@@ -316,7 +316,8 @@ type Blueprint struct {
 	Solution   map[string]string `yaml:"solution"`
 	// Unplaced lists the Pods left unplaced under admission (ir-v1.md §4.1).
 	// kuberina render rejects a blueprint with unplaced Pods.
-	Unplaced []string `yaml:"unplaced,omitempty"`
+	Unplaced     []string                    `yaml:"unplaced,omitempty"`
+	MemoryLimits map[string]NodeMemoryLimits `yaml:"memoryLimits,omitempty"`
 }
 
 type BlueprintMetadata struct {
@@ -324,8 +325,16 @@ type BlueprintMetadata struct {
 	Pods        int  `yaml:"pods"`
 	ActiveNodes int  `yaml:"activeNodes"`
 	// Admission is "in-order" or "free" when Pods could be declined; Unplaced counts them.
-	Admission string `yaml:"admission,omitempty"`
-	Unplaced  int    `yaml:"unplaced,omitempty"`
+	Admission    string `yaml:"admission,omitempty"`
+	Unplaced     int    `yaml:"unplaced,omitempty"`
+	PackMemoryBy string `yaml:"packMemoryBy,omitempty"`
+}
+
+// NodeMemoryLimits records per-node Pod memory limits against allocatable RAM.
+type NodeMemoryLimits struct {
+	Limits        float64 `yaml:"limits"`
+	Allocatable   float64 `yaml:"allocatable"`
+	Overcommitted bool    `yaml:"overcommitted"`
 }
 
 // NewInfrastructure returns an Infrastructure with its header already set.

@@ -47,6 +47,7 @@ type Options struct {
 	EnginePath    string
 	Headroom      *float64
 	Admission     string
+	PackMemoryBy  string
 	NoGA          bool
 	NoRepair      bool
 	NoColor       bool
@@ -69,6 +70,9 @@ func BuildEngineArgs(opts Options) []string {
 	}
 	if opts.Admission != "" {
 		args = append(args, "--admission", opts.Admission)
+	}
+	if opts.PackMemoryBy != "" {
+		args = append(args, "--pack-memory-by", opts.PackMemoryBy)
 	}
 	if opts.NoGA {
 		args = append(args, "--no-ga")
@@ -97,6 +101,9 @@ func Execute(
 	stdout, stderr io.Writer,
 	style termstyle.Palette,
 ) (int, error) {
+	if err := validateSolveOptions(opts); err != nil {
+		return 1, err
+	}
 	exitCode, err := runner.Run(enginePath, BuildEngineArgs(opts), stdout, stderr)
 	if err != nil {
 		return 1, err
@@ -110,8 +117,20 @@ func Execute(
 	return exitCode, nil
 }
 
+func validateSolveOptions(opts Options) error {
+	if opts.PackMemoryBy == "" {
+		return nil
+	}
+	return check.ValidatePackMemoryBy(opts.PackMemoryBy)
+}
+
 func verifyOutput(opts Options, stdout io.Writer, style termstyle.Palette) error {
-	report, err := check.EvaluateFiles(opts.InfraPath, opts.WorkloadsPath, opts.OutPath)
+	report, err := check.EvaluateFilesWithOptions(
+		opts.InfraPath,
+		opts.WorkloadsPath,
+		opts.OutPath,
+		check.CheckOptions{PackMemoryBy: opts.PackMemoryBy},
+	)
 	if err != nil {
 		return fmt.Errorf("independent check failed to read output: %w", err)
 	}

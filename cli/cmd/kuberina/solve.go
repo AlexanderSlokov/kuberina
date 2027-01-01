@@ -63,20 +63,24 @@ func parseSolveFlags(args []string, globalNoColor bool, stderr io.Writer) (solve
 	out := fs.String("out", "blueprint.yaml", "output path for the Blueprint YAML file")
 	engine := fs.String("engine", "", "path to the kuberina-engine executable")
 	admission := fs.String("admission", "", "allow unplaced Pods: in-order or free")
+	packMemoryBy := fs.String("pack-memory-by", "", "memory target for packing: request, usage-p99, usage-peak, or limit")
 	noGA := fs.Bool("no-ga", false, "stop after Phase 1 and skip the genetic algorithm")
 	noRepair := fs.Bool("no-repair", false, "run in-order admission without moving placed Pods")
 	htmlOut := fs.String("html", "", "optional output path for the HTML utilization heatmap")
 	var headroom optionalFloat
-	fs.Var(&headroom, "headroom", "keep this percentage of each node capacity free in [0, 100)")
+	fs.Var(&headroom, "headroom", "keep this percentage of node capacity free in [0, 100) for cluster growth; does not prevent out-of-memory (OOM) kills")
 	if err := fs.Parse(args); err != nil {
 		return solve.Options{}, err
 	}
 	if *infra == "" || *workloads == "" {
 		return solve.Options{}, errors.New("missing required flag: pass both --infra and --workloads")
 	}
+	if err := validateOptionalPackMemoryBy(*packMemoryBy); err != nil {
+		return solve.Options{}, err
+	}
 	opts := solve.Options{
 		InfraPath: *infra, WorkloadsPath: *workloads, OutPath: *out,
-		EnginePath: *engine, Admission: *admission, NoGA: *noGA,
+		EnginePath: *engine, Admission: *admission, PackMemoryBy: *packMemoryBy, NoGA: *noGA,
 		NoRepair: *noRepair, NoColor: globalNoColor || *subNoColor, HTMLPath: *htmlOut,
 	}
 	if headroom.set {

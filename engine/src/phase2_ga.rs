@@ -12,11 +12,11 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rayon::prelude::*;
 
-use crate::csp::node_within_capacity;
 use crate::fitness_index::FitnessIndex;
-use crate::ga_crossover::crossover_within_capacity;
-use crate::ga_mutation::mutate_within_capacity;
-use crate::model::{Blueprint, FitnessWeights, GaConfig, Node, Pod, PodGroup, UNPLACED};
+use crate::ga_crossover::crossover_within_capacity_with_groups;
+use crate::ga_mutation::mutate_within_capacity_with_groups;
+use crate::gangs::is_gang_feasible;
+use crate::model::{Blueprint, FitnessWeights, GaConfig, Node, Pod, PodGroup};
 use crate::phase1_ffd::compute_node_loads;
 
 /// What a GA run did, beyond the plan it produced.
@@ -53,7 +53,7 @@ pub fn run_ga(
 ) -> GaOutcome {
     let index = FitnessIndex::new(pods, nodes, groups);
     let mut rng = StdRng::seed_from_u64(config.random_seed);
-    let mut population = init_population(seed, pods, nodes, config, &mut rng);
+    let mut population = init_population(seed, pods, nodes, groups, config, &mut rng);
     evaluate_all(
         &mut population,
         &index,
@@ -201,6 +201,7 @@ fn init_population(
     seed: &Blueprint,
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
     config: &GaConfig,
     rng: &mut StdRng,
 ) -> Vec<Blueprint> {
@@ -213,7 +214,9 @@ fn init_population(
     // relocations, and no such individual ever beats the seed it came from.
     let rate = per_gene_rate(config.init_mutations, pods.len());
     let variants = (1..config.population_size).map(|_| seed.clone()).collect();
-    population.extend(mutate_in_parallel(variants, pods, nodes, config, rate, rng));
+    population.extend(mutate_in_parallel(
+        variants, pods, nodes, groups, config, rate, rng,
+    ));
     population
 }
 
@@ -226,6 +229,7 @@ fn mutate_in_parallel(
     mut blueprints: Vec<Blueprint>,
     pods: &[Pod],
     nodes: &[Node],
+    groups: &[PodGroup],
     config: &GaConfig,
     rate: f64,
     rng: &mut StdRng,
@@ -237,7 +241,15 @@ fn mutate_in_parallel(
         .for_each(|(blueprint, stream)| {
             let mut child_rng = StdRng::seed_from_u64(stream);
             let free = config.free_admission;
-            mutate_within_capacity(free, blueprint, pods, nodes, rate, &mut child_rng);
+            mutate_within_capacity_with_groups(
+                free,
+                blueprint,
+                pods,
+                nodes,
+                groups,
+                rate,
+                &mut child_rng,
+            );
         });
     blueprints
 }
@@ -309,18 +321,27 @@ fn breed_one(
     let (p1, p2) = (&population[plan.p1], &population[plan.p2]);
     let mut child_rng = StdRng::seed_from_u64(plan.stream);
     let mut child = if plan.cross {
-        let bred = crossover_within_capacity(free_admission, p1, p2, pods, nodes, &mut child_rng);
-        repair_gangs_on(bred, p1, p2, groups, pods, nodes)
+        let bred = crossover_within_capacity_with_groups(
+            free_admission,
+            p1,
+            p2,
+            pods,
+            nodes,
+            groups,
+            &mut child_rng,
+        );
+        repair_gangs_on(bred, p1, p2, groups, pods, nodes, free_admission)
     } else if p1.fitness < p2.fitness {
         p1.clone()
     } else {
         p2.clone()
     };
-    mutate_within_capacity(
+    mutate_within_capacity_with_groups(
         free_admission,
         &mut child,
         pods,
         nodes,
+        groups,
         rate,
         &mut child_rng,
     );
@@ -380,15 +401,16 @@ fn repair_gangs_on(
     groups: &[PodGroup],
     pods: &[Pod],
     nodes: &[Node],
+    free_admission: bool,
 ) -> Blueprint {
     for group in groups {
         child.node_load = compute_node_loads(&child.assignment, pods, nodes.len());
-        if gang_is_feasible(&child, group, pods, nodes) {
+        if gang_is_feasible(&child, group, pods, nodes, free_admission) {
             continue;
         }
 
-        let p1_feasible = gang_is_feasible(p1, group, pods, nodes);
-        let p2_feasible = gang_is_feasible(p2, group, pods, nodes);
+        let p1_feasible = gang_is_feasible(p1, group, pods, nodes, free_admission);
+        let p2_feasible = gang_is_feasible(p2, group, pods, nodes, free_admission);
 
         if !p1_feasible && !p2_feasible {
             // WHY: If both parents were infeasible (e.g. trapped on fallback node 0),
@@ -417,19 +439,22 @@ fn repair_gangs_on(
     child
 }
 
-/// Check if all gang pods fit on their assigned nodes.
-fn gang_is_feasible(blueprint: &Blueprint, group: &PodGroup, pods: &[Pod], nodes: &[Node]) -> bool {
-    group.pod_indices.iter().all(|&pod_idx| {
-        let node_idx = blueprint.assignment[pod_idx];
-        node_idx != UNPLACED
-            && node_within_capacity(
-                node_idx,
-                &blueprint.assignment,
-                &blueprint.node_load,
-                pods,
-                nodes,
-            )
-    })
+/// Check if a gang satisfies capacity, `min_members`, and `colocate` constraints.
+fn gang_is_feasible(
+    blueprint: &Blueprint,
+    group: &PodGroup,
+    pods: &[Pod],
+    nodes: &[Node],
+    free_admission: bool,
+) -> bool {
+    is_gang_feasible(
+        &blueprint.assignment,
+        &blueprint.node_load,
+        group,
+        pods,
+        nodes,
+        free_admission,
+    )
 }
 
 #[cfg(test)]
@@ -471,6 +496,8 @@ mod tests {
             gpu_devices: None,
         }
     }
+
+    use crate::ga_crossover::crossover_within_capacity;
 
     #[test]
     fn capacity_safe_crossover_produces_valid_length() {
@@ -611,7 +638,7 @@ mod tests {
     #[test]
     fn gang_on_a_node_whose_devices_cannot_hold_it_is_not_feasible() {
         let (blueprint, pods, nodes, group) = device_bound_gang();
-        assert!(!gang_is_feasible(&blueprint, &group, &pods, &nodes));
+        assert!(!gang_is_feasible(&blueprint, &group, &pods, &nodes, false));
     }
 
     // ─── Operators within capacity (X-8) ────────────────────────────────
@@ -634,7 +661,7 @@ mod tests {
             ..GaConfig::default()
         };
         let mut rng = StdRng::seed_from_u64(42);
-        let population = init_population(&seed, &pods, &nodes, &config, &mut rng);
+        let population = init_population(&seed, &pods, &nodes, &[], &config, &mut rng);
         let breached = population
             .iter()
             .filter(|bp| breaches_a_node(&bp.assignment, &pods, &nodes))

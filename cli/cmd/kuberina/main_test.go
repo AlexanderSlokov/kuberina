@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +109,79 @@ func TestUnknownCommandNamesExpectedVerbs(t *testing.T) {
 	err := run("in", nil, false, strings.NewReader(""), &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "expected \"convert\"") {
 		t.Fatalf("got err=%v; expected unknown command error naming valid subcommands", err)
+	}
+}
+
+func TestSolveFlagsPackMemoryByAndHeadroomHelp(t *testing.T) {
+	opts, err := parseSolveFlags(
+		[]string{"--infra", "i.yaml", "--workloads", "w.yaml", "--pack-memory-by", "usage-p99"},
+		true, io.Discard,
+	)
+	if err != nil || opts.PackMemoryBy != "usage-p99" {
+		t.Fatalf("parseSolveFlags got opts=%+v err=%v; want PackMemoryBy=usage-p99", opts, err)
+	}
+
+	_, err = parseSolveFlags(
+		[]string{"--infra", "i.yaml", "--workloads", "w.yaml", "--pack-memory-by", "invalid-mode"},
+		true, io.Discard,
+	)
+	if err == nil {
+		t.Fatal("expected error for invalid --pack-memory-by")
+	}
+	for _, token := range []string{"invalid-mode", "request", "usage-p99", "usage-peak", "limit"} {
+		if !strings.Contains(err.Error(), token) {
+			t.Fatalf("error %q missing %q", err.Error(), token)
+		}
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := run("solve", []string{"--help"}, true, strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatalf("solve --help: %v", err)
+	}
+	help := stderr.String()
+	for _, want := range []string{"-pack-memory-by", "cluster growth", "out-of-memory (OOM) kills"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("solve --help missing %q:\n%s", want, help)
+		}
+	}
+}
+
+func TestCheckCommandPackMemoryByFlag(t *testing.T) {
+	tmp := t.TempDir()
+	infraPath := filepath.Join(tmp, "infra.yaml")
+	wlPath := filepath.Join(tmp, "workloads.yaml")
+	bpPath := filepath.Join(tmp, "blueprint.yaml")
+	writeCheckFixtures(t, infraPath, wlPath, bpPath)
+
+	var stdout, stderr bytes.Buffer
+	err := run(
+		"check",
+		[]string{"--no-color", "--infra", infraPath, "--workloads", wlPath, "--blueprint", bpPath, "--pack-memory-by", "limit"},
+		false, strings.NewReader(""), &stdout, &stderr,
+	)
+	if err == nil || !strings.Contains(stdout.String(), "RAM: 4.00 over capacity") {
+		t.Fatalf("expected limit overflow under --pack-memory-by limit, got err=%v stdout=%q", err, stdout.String())
+	}
+
+	stdout.Reset()
+	err = run(
+		"check",
+		[]string{"--no-color", "--infra", infraPath, "--workloads", wlPath, "--blueprint", bpPath, "--pack-memory-by", "bad"},
+		false, strings.NewReader(""), &stdout, &stderr,
+	)
+	if err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("expected invalid --pack-memory-by error, got %v", err)
+	}
+}
+
+func writeCheckFixtures(t *testing.T, infraPath, wlPath, bpPath string) {
+	t.Helper()
+	infra := "apiVersion: kuberina.io/v1\nkind: Infrastructure\nnodes:\n  - name: n1\n    allocatable: { cpu: 8, ram: 8Gi }\n"
+	wl := "apiVersion: kuberina.io/v1\nkind: Workloads\nnamespaces:\n  app:\n    - name: api\n      requests: { cpu: 1, ram: 4Gi }\n      limits: { ram: 12Gi }\n"
+	bp := "apiVersion: kuberina.io/v1\nkind: Blueprint\nmetadata: { feasible: true, pods: 1, activeNodes: 1 }\nsolution:\n  app/api-0: n1\n"
+	for path, body := range map[string]string{infraPath: infra, wlPath: wl, bpPath: bp} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

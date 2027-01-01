@@ -11,6 +11,7 @@ use crate::fitness_index::{
     FitnessIndex, combine_fitness, is_entry_violated, same_placed, scorecard_from_hard,
     sum_overflow, unplaced_cost,
 };
+use crate::gangs::has_admission;
 use crate::gpu_devices::{decode_devices, device_demand};
 use crate::gpu_stranding::stranded_milli;
 use crate::model::{
@@ -95,7 +96,14 @@ impl<'a> DeltaEvaluator<'a> {
             weights,
             selector_violations: compute_selector_violations(&assignment, pods, nodes),
             unplaced_penalty: unplaced_cost(&assignment, pods, weights),
-            gang_penalty_val: gang_penalty_raw(&assignment, &node_load, pods, nodes, groups),
+            gang_penalty_val: gang_penalty_raw(
+                &assignment,
+                &node_load,
+                pods,
+                nodes,
+                groups,
+                has_admission(weights),
+            ),
             total_frag: slots.iter().map(|s| s.frag).sum(),
             total_overflow: slots.iter().map(|s| s.over).sum(),
             assignment,
@@ -133,6 +141,7 @@ impl<'a> DeltaEvaluator<'a> {
                 self.pods,
                 self.nodes,
                 self.groups,
+                has_admission(self.weights),
             );
         }
     }

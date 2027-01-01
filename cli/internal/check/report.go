@@ -95,6 +95,19 @@ func printAccountingAndOrder(w io.Writer, r *Report, bang string, style termstyl
 			fmt.Fprintf(w, "      %s %s could take the place of %s\n", bang, v.Unplaced, v.Later)
 		}
 	}
+	printGangViolations(w, r.GangViolations, bang, style)
+}
+
+func printGangViolations(w io.Writer, violations []string, bang string, style termstyle.Palette) {
+	if len(violations) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "  %s %s: %d %s\n",
+		bang, style.Bold("Pod groups"), len(violations),
+		plural(len(violations), "violation", "violations"))
+	for _, msg := range violations {
+		fmt.Fprintf(w, "      %s %s\n", bang, msg)
+	}
 }
 
 func printSoftWarnings(w io.Writer, r *Report, style termstyle.Palette) {
@@ -105,6 +118,20 @@ func printSoftWarnings(w io.Writer, r *Report, style termstyle.Palette) {
 			style.Dim("(preferences only)"))
 	}
 	printTopologySpreads(w, r.TopologySpreads, style)
+	printMemoryWarnings(w, r, style)
+}
+
+func printMemoryWarnings(w io.Writer, r *Report, style termstyle.Palette) {
+	for _, msg := range r.MemoryWarnings {
+		fmt.Fprintf(w, "  %s\n", style.Yellow(msg))
+	}
+	if len(r.OvercommittedNodes) > 0 {
+		fmt.Fprintf(w, "  %s %d %s memory limits above allocatable RAM (%s)\n",
+			style.Yellow("Memory overcommit:"),
+			len(r.OvercommittedNodes),
+			plural(len(r.OvercommittedNodes), "node has", "nodes have"),
+			strings.Join(r.OvercommittedNodes, ", "))
+	}
 }
 
 func printTopologySpreads(w io.Writer, spreads []TopologySpreadGroup, style termstyle.Palette) {
