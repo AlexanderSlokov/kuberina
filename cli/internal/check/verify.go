@@ -41,10 +41,19 @@ func Evaluate(infra *ir.Infrastructure, workloads *ir.Workloads, blueprint *ir.B
 	if err := ResolveTargets(pods); err != nil {
 		return nil, err
 	}
-	return evaluatePrepared(nodes, pods, blueprint)
+	groups, err := ResolveGroups(pods, workloads.Groups)
+	if err != nil {
+		return nil, err
+	}
+	return evaluatePrepared(nodes, pods, groups, blueprint)
 }
 
-func evaluatePrepared(nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.Blueprint) (*Report, error) {
+func evaluatePrepared(
+	nodes []EffectiveNode,
+	pods []UnrolledPod,
+	groups []ResolvedGroup,
+	blueprint *ir.Blueprint,
+) (*Report, error) {
 	nodeMap := indexNodesByName(nodes)
 	podMap := indexPodsByID(pods)
 	nodeLoads := initNodeLoads(nodes)
@@ -77,6 +86,7 @@ func evaluatePrepared(nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.B
 		AffinityViolations:  CountAffinityViolations(pods, blueprint.Solution),
 		TopologySpreads:     spreads,
 		PlacementProblems:   PlacementProblems(pods, blueprint.Solution, blueprint.Unplaced),
+		GangViolations:      VerifyGangs(groups, nodes, blueprint.Solution, blueprint.Metadata.Admission),
 		AdmissionMode:       blueprint.Metadata.Admission,
 		GPUPlaced:           placedGPU,
 		GPUCapacity:         capGPU,

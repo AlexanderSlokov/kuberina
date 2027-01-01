@@ -121,6 +121,7 @@ func expandDeclaration(ns string, decl ir.Pod) ([]UnrolledPod, error) {
 			Affinity:       wrapRawTargets(decl.Affinity),
 			AntiAffinity:   append([]string(nil), decl.AntiAffinity...),
 			TopologySpread: decl.TopologySpread,
+			Gang:           decl.Gang,
 		})
 	}
 	return out, nil

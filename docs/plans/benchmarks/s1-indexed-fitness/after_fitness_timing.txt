@@ -1,0 +1,9 @@
+   Compiling kuberina-engine v0.5.0 (/mnt/d/naughtian/kuberina/engine)
+    Finished `release` profile [optimized] target(s) in 4.38s
+     Running `target/release/examples/fitness_timing`
+compute_fitness (total)          0.173 ms/call
+affinity_violations              0.076 ms/call
+topology_spread_penalty          0.059 ms/call
+fragmentation                    0.004 ms/call
+utilization_variance             0.003 ms/call
+count_active_nodes               0.001 ms/call

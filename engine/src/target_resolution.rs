@@ -27,24 +27,57 @@ pub fn resolve_affinity_targets(
     declarations: &HashMap<String, Vec<usize>>,
 ) -> Result<(), String> {
     let identities: Vec<String> = pods.iter().map(Pod::identity).collect();
-    let resolver = TargetResolver {
-        identities: &identities,
-        index_of: identities
-            .iter()
-            .enumerate()
-            .map(|(i, id)| (id.as_str(), i))
-            .collect(),
-        declarations,
-    };
+    let resolver = TargetResolver::new(&identities, declarations);
+    let mut anti_pairs: Vec<(usize, usize)> = Vec::new();
     for (owner, pod) in pods.iter_mut().enumerate() {
-        pod.affinity_targets = pod
-            .affinity_targets
-            .iter()
-            .map(|entry| resolver.resolve_list(owner, entry))
-            .collect::<Result<_, _>>()?;
-        pod.anti_affinity_targets = resolver.resolve_list(owner, &pod.anti_affinity_targets)?;
+        resolve_pod_affinity(owner, pod, &resolver)?;
+        let anti = resolve_pod_anti_affinity(owner, pod, &resolver)?;
+        for partner in anti {
+            anti_pairs.push((owner.min(partner), owner.max(partner)));
+        }
+        pod.anti_affinity_indices.clear();
+        pod.targets_resolved = true;
     }
+    store_dedup_anti_pairs(pods, anti_pairs);
     Ok(())
+}
+
+/// Resolve every affinity entry on `pod` into both identity strings and indices.
+fn resolve_pod_affinity(
+    owner: usize,
+    pod: &mut Pod,
+    resolver: &TargetResolver<'_>,
+) -> Result<(), String> {
+    let mut string_entries = Vec::with_capacity(pod.affinity_targets.len());
+    let mut index_entries = Vec::with_capacity(pod.affinity_targets.len());
+    for entry in &pod.affinity_targets {
+        let (names, indices) = resolver.resolve_list(owner, entry)?;
+        string_entries.push(names);
+        index_entries.push(indices);
+    }
+    pod.affinity_targets = string_entries;
+    pod.affinity_indices = index_entries;
+    Ok(())
+}
+
+/// Resolve `pod`'s anti-affinity targets into identity strings and return partner indices.
+fn resolve_pod_anti_affinity(
+    owner: usize,
+    pod: &mut Pod,
+    resolver: &TargetResolver<'_>,
+) -> Result<Vec<usize>, String> {
+    let (names, indices) = resolver.resolve_list(owner, &pod.anti_affinity_targets)?;
+    pod.anti_affinity_targets = names;
+    Ok(indices)
+}
+
+/// Store deduplicated `(low, high)` anti-affinity pairs on the lower-indexed pod.
+fn store_dedup_anti_pairs(pods: &mut [Pod], mut pairs: Vec<(usize, usize)>) {
+    pairs.sort_unstable();
+    pairs.dedup();
+    for (low, high) in pairs {
+        pods[low].anti_affinity_indices.push(high);
+    }
 }
 
 /// Lookup tables shared by every target in one workloads document.
@@ -54,16 +87,36 @@ struct TargetResolver<'a> {
     declarations: &'a HashMap<String, Vec<usize>>,
 }
 
-impl TargetResolver<'_> {
-    /// Resolve one pod's target list into identities, leaving out the pod itself.
-    fn resolve_list(&self, owner: usize, targets: &[String]) -> Result<Vec<String>, String> {
-        let mut resolved = Vec::new();
+impl<'a> TargetResolver<'a> {
+    fn new(identities: &'a [String], declarations: &'a HashMap<String, Vec<usize>>) -> Self {
+        let index_of = identities
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        Self {
+            identities,
+            index_of,
+            declarations,
+        }
+    }
+
+    /// Resolve one pod's target list into identities and indices, omitting `owner`.
+    fn resolve_list(
+        &self,
+        owner: usize,
+        targets: &[String],
+    ) -> Result<(Vec<String>, Vec<usize>), String> {
+        let mut names = Vec::new();
+        let mut indices = Vec::new();
         for target in targets {
             let named = self.resolve_one(owner, target)?;
-            let others = named.into_iter().filter(|&j| j != owner);
-            resolved.extend(others.map(|j| self.identities[j].clone()));
+            for j in named.into_iter().filter(|&j| j != owner) {
+                names.push(self.identities[j].clone());
+                indices.push(j);
+            }
         }
-        Ok(resolved)
+        Ok((names, indices))
     }
 
     /// Indices named by one target: a declaration first, then an unrolled identity.
@@ -96,9 +149,13 @@ mod tests {
             node_selector: HashMap::new(),
             affinity_targets: vec![],
             anti_affinity_targets: vec![],
+            affinity_indices: vec![],
+            anti_affinity_indices: vec![],
+            targets_resolved: false,
             group_name: String::new(),
             topology_spread: None,
-            observed: None,
+            usage: None,
+            limits_ram: None,
             gpu_share: None,
             arrival: None,
         }
@@ -153,5 +210,18 @@ mod tests {
         pods[0].anti_affinity_targets = vec!["ai/trainer".into()];
         resolve_affinity_targets(&mut pods, &declarations).unwrap();
         assert_eq!(pods[0].anti_affinity_targets, vec!["ai/trainer-0001"]);
+    }
+
+    #[test]
+    fn resolved_indices_and_deduplicated_anti_pairs_are_stored() {
+        let (mut pods, declarations) = training_job();
+        pods[2].affinity_targets = vec![vec!["ai/trainer".into()]];
+        pods[0].anti_affinity_targets = vec!["ai/trainer-0001".into()];
+        pods[1].anti_affinity_targets = vec!["ai/trainer-0000".into()];
+        resolve_affinity_targets(&mut pods, &declarations).unwrap();
+        assert!(pods.iter().all(|p| p.targets_resolved));
+        assert_eq!(pods[2].affinity_indices, vec![vec![0, 1]]);
+        assert_eq!(pods[0].anti_affinity_indices, vec![1]);
+        assert!(pods[1].anti_affinity_indices.is_empty());
     }
 }

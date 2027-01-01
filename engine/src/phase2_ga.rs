@@ -13,7 +13,7 @@ use rand::rngs::StdRng;
 use rayon::prelude::*;
 
 use crate::csp::node_within_capacity;
-use crate::fitness::compute_fitness;
+use crate::fitness_index::FitnessIndex;
 use crate::ga_crossover::crossover_within_capacity;
 use crate::ga_mutation::mutate_within_capacity;
 use crate::model::{Blueprint, FitnessWeights, GaConfig, Node, Pod, PodGroup, UNPLACED};
@@ -51,9 +51,17 @@ pub fn run_ga(
     config: &GaConfig,
     fitness_weights: &FitnessWeights,
 ) -> GaOutcome {
+    let index = FitnessIndex::new(pods, nodes, groups);
     let mut rng = StdRng::seed_from_u64(config.random_seed);
     let mut population = init_population(seed, pods, nodes, config, &mut rng);
-    evaluate_all(&mut population, pods, nodes, groups, fitness_weights);
+    evaluate_all(
+        &mut population,
+        &index,
+        pods,
+        nodes,
+        groups,
+        fitness_weights,
+    );
 
     let mut best = find_best(&population).clone();
     // WHY two variables (#20): `best` must track every improvement so the run never
@@ -78,7 +86,7 @@ pub fn run_ga(
         );
         // WHY: evaluate BEFORE select — offspring start with fitness=0.0,
         // which would always beat parents in sorting without real scores.
-        evaluate_all(&mut offspring, pods, nodes, groups, fitness_weights);
+        evaluate_all(&mut offspring, &index, pods, nodes, groups, fitness_weights);
         let next = select_survivors(population, offspring, config);
 
         let current_best = find_best(&next);
@@ -240,6 +248,7 @@ fn mutate_in_parallel(
 /// (preplan.md §3). Switching to .iter_mut() reverts to single-threaded.
 fn evaluate_all(
     population: &mut [Blueprint],
+    index: &FitnessIndex,
     pods: &[Pod],
     nodes: &[Node],
     groups: &[PodGroup],
@@ -247,7 +256,7 @@ fn evaluate_all(
 ) {
     population.par_iter_mut().for_each(|bp| {
         bp.node_load = compute_node_loads(&bp.assignment, pods, nodes.len());
-        let (fitness, sc) = compute_fitness(bp, pods, nodes, groups, weights);
+        let (fitness, sc) = index.evaluate(bp, pods, nodes, groups, weights);
         bp.fitness = fitness;
         bp.scorecard = sc;
     });
@@ -426,6 +435,7 @@ fn gang_is_feasible(blueprint: &Blueprint, group: &PodGroup, pods: &[Pod], nodes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fitness::compute_fitness;
     use crate::model::ResourceVector;
     use std::collections::HashMap;
 
@@ -438,9 +448,13 @@ mod tests {
             node_selector: HashMap::new(),
             affinity_targets: vec![],
             anti_affinity_targets: vec![],
+            affinity_indices: vec![],
+            anti_affinity_indices: vec![],
+            targets_resolved: false,
             group_name: String::new(),
             topology_spread: None,
-            observed: None,
+            usage: None,
+            limits_ram: None,
             gpu_share: None,
             arrival: None,
         }

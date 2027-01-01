@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 use crate::admission_ir::{ArrivalRegistry, register_arrival};
 use crate::gpu_ir::{node_gpu_devices, pod_gpu_share};
-use crate::model::{DaemonSet, Node, ObservedUsage, Pod, PodGroup, ResourceVector, TopologySpread};
+use crate::model::{DaemonSet, Node, Pod, PodGroup, ResourceVector, TopologySpread, Usage};
 use crate::quantity::{QuantityContext, parse_quantity};
 use crate::target_resolution::resolve_affinity_targets;
 
@@ -167,7 +167,13 @@ struct RawPodGroup {
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct RawObservedUsage {
+struct RawLimits {
+    ram: Option<ResourceValue>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawUsage {
     #[serde(default)]
     window: String,
     #[serde(default)]
@@ -192,6 +198,8 @@ struct RawPod {
     gang: Option<String>,
     #[serde(default)]
     requests: RawResources,
+    #[serde(default)]
+    limits: Option<RawLimits>,
     #[serde(default, rename = "nodeSelector")]
     node_selector: HashMap<String, String>,
     #[serde(default)]
@@ -203,7 +211,7 @@ struct RawPod {
     #[serde(default, rename = "topologySpread")]
     topology_spread: Option<TopologySpread>,
     #[serde(default)]
-    observed: Option<RawObservedUsage>,
+    usage: Option<RawUsage>,
     #[serde(default, rename = "gpuMilli")]
     gpu_milli: Option<u32>,
     #[serde(default)]
@@ -481,9 +489,11 @@ fn flatten_namespaces(raw: &RawWorkloadFile) -> Result<(Vec<Pod>, DeclarationInd
             let declaration = format!("{ns_name}/{}", rp.name);
             let gpu_share = pod_gpu_share(&declaration, rp.gpu_milli, &mut resources)?;
             register_arrival(&mut arrivals, &declaration, rp.arrival)?;
+            validate_topology_spread(&declaration, rp.topology_spread.as_ref())?;
             let tolerations: Vec<String> = rp.tolerations.iter().map(flatten_toleration).collect();
 
-            let observed = rp.observed.as_ref().map(raw_to_observed).transpose()?;
+            let usage = rp.usage.as_ref().map(raw_to_usage).transpose()?;
+            let limits_ram = raw_limits_ram(rp.limits.as_ref())?;
 
             let replica_count = rp.replicas.max(1);
             let slot = declarations.entry(declaration.clone()).or_default();
@@ -498,9 +508,13 @@ fn flatten_namespaces(raw: &RawWorkloadFile) -> Result<(Vec<Pod>, DeclarationInd
                     node_selector: rp.node_selector.clone(),
                     affinity_targets: rp.affinity.iter().map(|t| vec![t.clone()]).collect(),
                     anti_affinity_targets: rp.anti_affinity.clone(),
+                    affinity_indices: Vec::new(),
+                    anti_affinity_indices: Vec::new(),
+                    targets_resolved: false,
                     group_name: rp.gang.clone().unwrap_or_default(),
                     topology_spread: rp.topology_spread.clone(),
-                    observed: observed.clone(),
+                    usage: usage.clone(),
+                    limits_ram,
                     gpu_share,
                     arrival: rp.arrival,
                 });
@@ -510,9 +524,35 @@ fn flatten_namespaces(raw: &RawWorkloadFile) -> Result<(Vec<Pod>, DeclarationInd
     Ok((pods, declarations))
 }
 
-/// Convert the raw `observed` block, parsing every percentile as a pod-side vector.
-fn raw_to_observed(raw: &RawObservedUsage) -> Result<ObservedUsage, String> {
-    Ok(ObservedUsage {
+fn validate_topology_spread(
+    declaration: &str,
+    spread: Option<&TopologySpread>,
+) -> Result<(), String> {
+    let Some(ts) = spread else {
+        return Ok(());
+    };
+    if ts.topology_key.is_empty() {
+        return Err(format!(
+            "pod '{declaration}': empty topologySpread.topologyKey; expected a non-empty string"
+        ));
+    }
+    Ok(())
+}
+
+/// Parse optional `limits.ram` as GiB using memory quantity rules.
+fn raw_limits_ram(limits: Option<&RawLimits>) -> Result<Option<f64>, String> {
+    let Some(lim) = limits else {
+        return Ok(None);
+    };
+    let Some(val) = &lim.ram else {
+        return Ok(None);
+    };
+    resolve_value(&Some(val.clone()), QuantityContext::Memory, "limits.ram").map(Some)
+}
+
+/// Convert the raw `usage` block, parsing every percentile as a pod-side vector.
+fn raw_to_usage(raw: &RawUsage) -> Result<Usage, String> {
+    Ok(Usage {
         window: raw.window.clone(),
         p50: optional_vector(&raw.p50)?,
         p95: optional_vector(&raw.p95)?,
@@ -1024,15 +1064,16 @@ groups:
     }
 
     #[test]
-    fn observed_block_parses_and_is_optional() {
+    fn usage_block_parses_and_is_optional() {
         let yaml = r#"
 namespaces:
   edge:
     - name: api-gateway
       requests: { cpu: 4.0, ram: "8Gi" }
-      observed:
+      usage:
         window: 720h
         p95: { cpu: 2.4, ram: "5Gi" }
+        p99: { cpu: 3.1, ram: "6Gi" }
         peak: { cpu: 4.6, ram: "7Gi" }
         exceeded_request_fraction: 0.004
     - name: plain
@@ -1041,16 +1082,62 @@ namespaces:
         let raw: RawWorkloadFile = serde_yaml::from_str(yaml).unwrap();
         let (pods, _) = flatten_namespaces(&raw).unwrap();
 
-        let observed = pods[0].observed.as_ref().expect("observed block dropped");
-        assert_eq!(observed.window, "720h");
+        let usage = pods[0].usage.as_ref().expect("usage block dropped");
+        assert_eq!(usage.window, "720h");
         assert!(
-            (observed.p95.unwrap().ram - 5.0).abs() < 1e-9,
+            (usage.p95.unwrap().ram - 5.0).abs() < 1e-9,
             "quantities must parse"
         );
-        assert!((observed.peak.unwrap().cpu - 4.6).abs() < 1e-9);
-        assert!((observed.exceeded_request_fraction - 0.004).abs() < 1e-12);
-        assert!(observed.p50.is_none(), "absent percentiles stay absent");
-        assert!(pods[1].observed.is_none(), "absent block must stay absent");
+        assert!((usage.p99.unwrap().ram - 6.0).abs() < 1e-9);
+        assert!((usage.peak.unwrap().cpu - 4.6).abs() < 1e-9);
+        assert!((usage.exceeded_request_fraction - 0.004).abs() < 1e-12);
+        assert!(usage.p50.is_none(), "absent percentiles stay absent");
+        assert!(pods[1].usage.is_none(), "absent block must stay absent");
+    }
+
+    #[test]
+    fn observed_field_is_rejected_and_named_in_error() {
+        let yaml = r#"
+namespaces:
+  edge:
+    - name: api-gateway
+      requests: { cpu: 1.0 }
+      observed:
+        window: 720h
+"#;
+        let err = serde_yaml::from_str::<RawWorkloadFile>(yaml).unwrap_err();
+        assert!(err.to_string().contains("observed"), "{err}");
+    }
+
+    #[test]
+    fn limits_ram_parses_quantities_and_rejects_unknown_keys() {
+        let yaml = r#"
+namespaces:
+  ai:
+    - name: worker
+      replicas: 2
+      requests: { cpu: 2, ram: "4Gi" }
+      limits: { ram: "8Gi" }
+    - name: zero-limit
+      limits: { ram: 0 }
+    - name: plain
+      requests: { cpu: 1 }
+"#;
+        let raw: RawWorkloadFile = serde_yaml::from_str(yaml).unwrap();
+        let (pods, _) = flatten_namespaces(&raw).unwrap();
+        assert_eq!(pods[0].limits_ram, Some(8.0));
+        assert_eq!(pods[1].limits_ram, Some(8.0));
+        assert_eq!(pods[2].limits_ram, Some(0.0));
+        assert_eq!(pods[3].limits_ram, None);
+
+        let bad_yaml = r#"
+namespaces:
+  ai:
+    - name: worker
+      limits: { cpu: 4 }
+"#;
+        let err = serde_yaml::from_str::<RawWorkloadFile>(bad_yaml).unwrap_err();
+        assert!(err.to_string().contains("cpu"), "{err}");
     }
 
     // ─── Per-device GPU (IR v1 §3.4, X-3) ───────────────────────────────
@@ -1154,6 +1241,24 @@ namespaces:
         let err = flatten_namespaces(&raw).unwrap_err();
         assert!(
             err.contains("ai/trainer") && err.contains("ai/inference"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn empty_topology_key_fails_the_load_naming_declaration_and_field() {
+        let yaml = r#"
+namespaces:
+  ai:
+    - name: trainer
+      topologySpread:
+        maxSkew: 1
+        topologyKey: ""
+"#;
+        let raw: RawWorkloadFile = serde_yaml::from_str(yaml).unwrap();
+        let err = flatten_namespaces(&raw).unwrap_err();
+        assert!(
+            err.contains("ai/trainer") && err.contains("topologyKey"),
             "{err}"
         );
     }

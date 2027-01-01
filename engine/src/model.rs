@@ -220,17 +220,16 @@ fn default_max_skew() -> usize {
     1
 }
 
-/// Steady-state usage a pod was observed to consume, as opposed to what it requests.
+/// Steady-state usage a pod consumes, as opposed to what it requests.
 ///
-/// Optional throughout (IR v1, issue #13). Absent, the solver behaves exactly as it
-/// did before the block existed — nothing in the packing model reads it yet. It is
-/// carried so that a producer of telemetry can record it on the same terms as every
-/// other input: a file the operator reviews, not a metrics endpoint the planner polls.
+/// Optional throughout (IR v1 §3.3, issue #13). Absent, `--pack-memory-by` falls
+/// back to `requests.ram`. Carried so that a telemetry producer can record it in
+/// the same file as the workload declarations.
 ///
 /// Every percentile uses the same 8-dimensional shape as `requests`, and parses
 /// through the same quantity handling, so `ram: "512Mi"` means what it always means.
 #[derive(Debug, Clone, Default)]
-pub struct ObservedUsage {
+pub struct Usage {
     /// Retention period the statistics summarize, verbatim, e.g. `720h`.
     pub window: String,
     pub p50: Option<ResourceVector>,
@@ -264,12 +263,19 @@ pub struct Pod {
     pub affinity_targets: Vec<Vec<String>>,
     /// Identities this pod must not share a node with, judged pair by pair.
     pub anti_affinity_targets: Vec<String>,
+    /// Resolved pod indices for each affinity entry, populated by `resolve_affinity_targets`.
+    pub affinity_indices: Vec<Vec<usize>>,
+    /// Resolved anti-affinity partner indices stored on the lower-indexed pod.
+    pub anti_affinity_indices: Vec<usize>,
+    /// True after `resolve_affinity_targets` populates the integer target indices.
+    pub targets_resolved: bool,
     pub group_name: String,
     /// Topology spread constraint (soft penalty in v0.2.0).
     pub topology_spread: Option<TopologySpread>,
-    /// Steady-state usage, when a producer supplied it. Not read by the packing
-    /// model; see `ObservedUsage` and issue #13.
-    pub observed: Option<ObservedUsage>,
+    /// Steady-state usage, when a producer supplied it (IR v1 §3.3, issue #13).
+    pub usage: Option<Usage>,
+    /// Optional memory limit in GiB from `limits.ram` (IR v1 §3).
+    pub limits_ram: Option<f64>,
     /// Per-device GPU demand, set when the declaration has `gpuMilli` (IR v1 §3.4).
     /// `requests.gpu` then holds the aggregate, `devices × milli / 1000`.
     pub gpu_share: Option<GpuShare>,

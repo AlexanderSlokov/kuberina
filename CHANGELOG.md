@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Indexed and delta fitness evaluation in `kuberina-engine` (`S-1`,
+  `engine/src/fitness_index.rs`, `engine/src/fitness_delta.rs`,
+  `docs/references/sessions/2027-01-01-s1-indexed-fitness.md`).** Resolved affinity and
+  anti-affinity targets to integer Pod indices at load time and pre-indexed topology
+  spread groups in `O(|N| + |P|)`. On pre-`B-2` MSC Irina, `compute_fitness` dropped from
+  `6.329 ms/call` to `0.173 ms/call` and Phase 2 GA time dropped from `1,277.02 s` to
+  `46.15 s` (full) and from `1,253.50 s` to `50.84 s` (`--headroom 20`) with exact
+  fitness parity.
+- **Standard Kubernetes `topologyKey` scoring and skew reporting (`K-2`,
+  `docs/references/ir-v1.md` §3.1.2, `engine/src/spread.rs`, `cli/internal/check/spread.go`).**
+  Added support for `topology.kubernetes.io/zone`, `topology.kubernetes.io/rack`,
+  `kuberina.io/rack`, `kubernetes.io/hostname`, and arbitrary node labels in both
+  `kuberina-engine` and `kuberina check`, and rejected empty `topologyKey` values at load
+  time.
+- **Memory packing modes and per-node memory-limit reporting in `kuberina-engine` (`M-2`,
+  `engine/src/memory_pack.rs`, `engine/src/blueprint_yaml.rs`).** Added
+  `--pack-memory-by request | usage-p99 | usage-peak | limit`, per-node `memoryLimits`
+  sums and `overcommitted` flags in `blueprint.yaml`, overcommit warnings in console
+  output, and updated `--headroom --help` text stating that `--headroom` reserves
+  capacity for growth and does not prevent OOM kills.
 - **Optional `limits.ram` in Kuberina IR v1 and `kuberina convert` (`M-1`,
   `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/convert/`).** Added
   `limits.ram` on workload declarations, summed non-init container `resources.limits.memory`
@@ -20,9 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transition-planning paper and IEEE peer-review novelty contingency.
 
 ### Changed
-- **Renamed `observed` to `usage` outright in Kuberina IR v1 and `cli/internal/ir/` (`M-1`,
-  `docs/references/ir-v1.md`, `cli/internal/ir/`).** Removed the `observed` field name with
-  no alias so unknown-field checks reject `observed` and name it.
+- **Renamed `observed` to `usage` outright in Kuberina IR v1, `cli/internal/ir/`, and
+  `kuberina-engine` (`M-1`, `M-2`, `docs/references/ir-v1.md`, `cli/internal/ir/`,
+  `engine/src/parser.rs`).** Removed the `observed` field name with no alias so
+  unknown-field checks reject `observed` and name it.
 - **Resequenced post-`v0.6.0` milestones in [`ROADMAP.md`](ROADMAP.md) and
   [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md).** Moved
   safe workload transition planning (`Blueprint A` → `Blueprint B`) to `v0.7.0` so all

@@ -31,6 +31,7 @@ type UnrolledPod struct {
 	Affinity       [][]string
 	AntiAffinity   []string
 	TopologySpread *ir.TopologySpread
+	Gang           string
 }
 
 // TopologySpreadGroup holds the evaluated skew and soft penalty for one spread group.
@@ -67,6 +68,7 @@ type Report struct {
 	AffinityViolations  int
 	TopologySpreads     []TopologySpreadGroup
 	PlacementProblems   []string
+	GangViolations      []string
 	AdmissionMode       string
 	GPUPlaced           float64
 	GPUCapacity         float64
@@ -84,7 +86,7 @@ func (r *Report) HasHardViolations() bool {
 	if r.SelectorViolations > 0 || r.UnassignedPods > 0 {
 		return true
 	}
-	if len(r.GPUDeviceViolations) > 0 || len(r.PlacementProblems) > 0 || len(r.InOrderViolations) > 0 {
+	if len(r.GPUDeviceViolations) > 0 || len(r.PlacementProblems) > 0 || len(r.InOrderViolations) > 0 || len(r.GangViolations) > 0 {
 		return true
 	}
 	for d := ir.Dimension(0); d < ir.DimCount; d++ {

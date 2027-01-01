@@ -4,6 +4,7 @@ use crate::terminal_style::Palette;
 use crate::verdict::{Verdict, overflowing_dimensions};
 use kuberina_engine::admission::gpu_allocation;
 use kuberina_engine::blueprint_yaml::{BlueprintVerdict, render_blueprint_yaml};
+use kuberina_engine::memory_pack::compute_memory_limits;
 use kuberina_engine::model::{Blueprint, Node, Pod, ResourceVector, UNPLACED, placements};
 
 const DIVIDER: &str =
@@ -304,6 +305,26 @@ fn print_optional_notes(ctx: &ReportContext<'_>) {
             s.dim("(preference only)")
         );
     }
+    print_memory_limit_warning(ctx);
+}
+
+fn print_memory_limit_warning(ctx: &ReportContext<'_>) {
+    if !ctx.pods.iter().any(|p| p.limits_ram.is_some()) {
+        return;
+    }
+    let overcommitted = compute_memory_limits(ctx.best, ctx.pods, ctx.nodes)
+        .into_iter()
+        .filter(|entry| entry.overcommitted)
+        .count();
+    if overcommitted == 0 {
+        return;
+    }
+    let s = &ctx.style;
+    println!(
+        "{}  {overcommitted} active {} overcommitted on memory limits (sum of limits.ram exceeds allocatable.ram).",
+        s.yellow("Warnings:"),
+        noun(overcommitted, "node", "nodes")
+    );
 }
 
 fn print_feasible_footer(out_path: &str, unplaced: usize, s: &Palette) {
@@ -347,6 +368,7 @@ fn print_reserve_outcome(ctx: &ReportContext<'_>, headroom: f64, over: &Resource
             s.bold(dim)
         );
     }
+    print_memory_limit_warning(ctx);
     println!("\n{}\n", s.dim(DIVIDER));
     println!("Saved the blueprint to: {}\n", s.cyan(ctx.out_path));
     println!(

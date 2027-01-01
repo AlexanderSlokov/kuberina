@@ -13,53 +13,70 @@ No open Founder decisions.
 
 ## Resume state — `v0.6.0` Stage 1 (`feat/v0.6.0-stage1`)
 
-Work on `v0.6.0` Stage 1A–1C paused cleanly on branch `feat/v0.6.0-stage1` (from
-`6a637b6`).
+Work on `v0.6.0` Stage 1A–1C paused cleanly on branch `feat/v0.6.0-stage1` (on top of
+commit `7c817b0`). Every test suite and linter passes (`make test && make cli-lint
+engine-lint` exited `0`).
 
-### Completed and verified
+### Completed and verified since `7c817b0`
 
-- **`M-1` (`docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/convert/`):**
-  Added optional `limits.ram` (with zero-preserving YAML round-trip), renamed `observed`
-  to `usage` outright with no alias, updated `kuberina convert` to sum non-init
-  `resources.limits.memory`, and added golden unit tests. Removed from `BACKLOG.md` and
-  recorded in `CHANGELOG.md`.
-- **`K-2` Go verifier and documentation (`docs/references/ir-v1.md` §3.1.2,
-  `cli/internal/check/`):** Documented accepted `topologyKey` mappings in `ir-v1.md`
-  §3.1.2 and added `topologySpread` group skew evaluation and reporting in
-  `kuberina check` (`cli/internal/check/spread.go`, `spread_test.go`).
+- **`M-1`** (completed in `7c817b0`): `limits.ram`, `usage` rename (no `observed` alias),
+  and `kuberina convert` support.
+- **`S-1` (`engine/src/{model,target_resolution,fitness,fitness_index,fitness_delta,parser,phase2_ga,lib}.rs`):**
+  Completed load-time integer index resolution, single-pass spread indexing, precomputed
+  `FitnessIndex`, and `DeltaEvaluator` without changing RNG sequences or floating-point
+  summation order.
+  - Raw logs in `docs/plans/benchmarks/s1-indexed-fitness/` (`before_irina_h20_ga.txt` and
+    `after_*.txt`) and session record in
+    `docs/references/sessions/2027-01-01-s1-indexed-fitness.md`.
+  - `compute_fitness`: `0.173 ms/call` on the FFD seed (down from `6.329 ms/call`,
+    `< 1 ms`).
+  - Exact parity on pre-`B-2` MSC Irina: full FFD seed `1587653.1260`, `--headroom 20`
+    FFD seed `2311466.1293`, full GA final `1411270.6189` (`46.15 s` vs `1277.02 s`),
+    and `--headroom 20` GA final `1874399.1213` (`50.84 s` vs `1253.50 s`).
+- **`K-2` (`engine/src/{spread,lib,fitness_index,fitness_delta,parser}.rs`,
+  `engine/tests/topology_spread.rs`):** Completed standard Kubernetes `topologyKey`
+  scoring (`topology.kubernetes.io/zone`, `topology.kubernetes.io/rack`,
+  `kuberina.io/rack`, `kubernetes.io/hostname`, and arbitrary labels), empty-key parse
+  rejection, and `cli/testdata/manifests` regression tests.
+- **`M-2` (`engine/src/{memory_pack,lib,model,parser,main,blueprint_yaml,console_report}.rs`,
+  `engine/tests/memory_packing.rs`):** Renamed `observed` to `usage` outright, parsed
+  `limits.ram`, implemented `--pack-memory-by request | usage-p99 | usage-peak | limit`,
+  added `metadata.packMemoryBy` and `memoryLimits` in `blueprint.yaml` plus console
+  overcommit warnings, and updated `--headroom` `--help` text. Verified pre-`B-2` MSC
+  Irina FFD seed parity (`1587653.1260` and `2311466.1293`).
+- Removed `S-1`, `K-2`, and `M-2` from `BACKLOG.md` and recorded them in `CHANGELOG.md`.
 
-### In progress
+### In progress (`B-2`)
 
-- **`S-1` baseline logs (`docs/plans/benchmarks/s1-indexed-fitness/`):** Captured
-  pre-`S-1` reference logs at `6a637b6`:
-  - `before_fitness_timing.txt`: `6.329 ms/call` (`affinity_violations 4.393 ms/call`,
-    `topology_spread_penalty 1.784 ms/call`).
-  - `before_irina_full_no_ga.txt`: `1587653.1260` (540/620 nodes, 1,017 affinity rules
-    unmet, spread penalty `16.00`).
-  - `before_irina_h20_no_ga.txt`: `2311466.1293` (615/620 nodes, 1,099 affinity rules
-    unmet, spread penalty `23.00`).
-  - `before_irina_full_ga.txt`: `1411270.6189` (499/620 nodes, 454 affinity rules unmet,
-    1,277.02 s, 1,000 generations).
-  - Remaining for `S-1`: capture `before_irina_h20_ga.txt`, implement indexed and delta
-    fitness in `engine/src/`, verify `< 1 ms` `compute_fitness` and exact parity, and
-    write `docs/references/sessions/2026-12-30-s1-indexed-fitness.md`.
-- **`K-2` engine scoring:** Remaining work is `engine/src/` `topology.kubernetes.io/zone`
-  and `kubernetes.io/hostname` scoring plus the `cli/testdata/manifests` regression test.
+- **Pre-`B-2` MSC Irina files are still untouched:** `bench/gen_irina_testdata.py`,
+  `engine/testdata/irina_*.yaml`, and `research/testdata/irina_*.yaml` have not been
+  changed or regenerated yet.
+- **Go verifier gang check (`cli/internal/check/`):** `ResolveGroups` and `VerifyGangs`
+  are drafted and wired in `cli/internal/check/gangs.go`, `model.go`, `prepare.go`, and
+  `verify.go` (compiling cleanly with `make test` and `make cli-lint`).
+  - Remaining in `cli/internal/check/`: print `Report.GangViolations` in
+    `cli/internal/check/report.go` and add unit tests in `cli/internal/check/gangs_test.go`.
+- **Engine gang enforcement and testdata (`engine/`, `bench/`):**
+  - Remaining: enforce `colocate` and `group.nodeSelector` and the admission `placed == 0`
+    `min_members` rule in `engine/src/` (`gangs.rs`, `parser.rs`, `fitness.rs`,
+    `phase1_ffd.rs`), update `bench/gen_irina_testdata.py` and
+    `bench/tests/test_gen_irina_workloads.py`, regenerate `engine/testdata/irina_*.yaml`
+    and `research/testdata/irina_*.yaml`, update `irina_ffd_seed_fitness_matches_recorded_baseline`
+    in `engine/tests/integration.rs`, add `engine/tests/gangs.rs`, verify blueprints with
+    `bin/kuberina check`, and write the `B-2` session record.
 
 ### Remaining backlog tasks in execution order
 
-1. Complete `S-1` (`engine/src/` + session record) on pre-`B-2` MSC Irina data.
-2. Complete `K-2` (`engine/src/` + regression test).
-3. Complete `M-2` (`engine/src/` `limits.ram`, `usage` rename, `--pack-memory-by`,
-   `memoryLimits`, `--headroom` help) and verify pre-`B-2` MSC Irina FFD seed parity
-   (`1,587,653.1260` and `2,311,466.1293`) before `B-2` overwrites `irina_*.yaml`.
-4. Complete `B-2` (`bench/gen_irina_testdata.py`, regenerated `irina_*.yaml`, `engine/`
-   and `kuberina check` gang rules, session record).
-5. Complete `M-3` (`kuberina solve` and `kuberina check` `--pack-memory-by`, `README.md`,
-   `ir-v1.md`, session record).
-6. Complete `K-1` (`kuberina check --html` divergence view) and remaining `BACKLOG.md` /
-   `CHANGELOG.md` entries.
-7. Stop before `B-4` and `P-3` unless explicitly scheduled next.
+1. Finish `B-2` (remaining Go `report.go` + `gangs_test.go`, Rust engine gang
+   enforcement, `bench/gen_irina_testdata.py`, regenerated `irina_*.yaml`, `kuberina check`
+   verification, and `docs/references/sessions/YYYY-MM-DD-b2-irina-gangs.md`).
+2. Complete `M-3` (`kuberina solve` and `kuberina check` `--pack-memory-by`,
+   `cli/internal/ir/` `PackMemoryBy`/`MemoryLimits`, `README.md`, `docs/references/ir-v1.md`
+   §4, and session record).
+3. Complete `K-1` (`kuberina check --html` per-node `requests`-vs-`usage` divergence view,
+   byte-identical output when `usage` is absent), remove completed tasks from
+   `BACKLOG.md`, update `CHANGELOG.md`, and remove this `## Resume state` section.
+4. Stop before `B-4` and `P-3`, then run full `make test` and `make cli-lint engine-lint`.
 
 ## Future documentation ideas (not yet scheduled)
 

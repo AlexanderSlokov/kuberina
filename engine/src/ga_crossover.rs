@@ -35,12 +35,16 @@ use crate::packing::Packing;
 /// let pods = vec![
 ///     Pod { name: "p1".into(), namespace: "ns".into(), requests: ResourceVector::new(3.0, 1.0, 0.0),
 ///           tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![],
-///           anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///           observed: None, gpu_share: None, arrival: None },
+///           anti_affinity_targets: vec![], affinity_indices: vec![],
+///           anti_affinity_indices: vec![], targets_resolved: false,
+///           group_name: String::new(), topology_spread: None,
+///           usage: None, limits_ram: None, gpu_share: None, arrival: None },
 ///     Pod { name: "p2".into(), namespace: "ns".into(), requests: ResourceVector::new(3.0, 1.0, 0.0),
 ///           tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![],
-///           anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///           observed: None, gpu_share: None, arrival: None },
+///           anti_affinity_targets: vec![], affinity_indices: vec![],
+///           anti_affinity_indices: vec![], targets_resolved: false,
+///           group_name: String::new(), topology_spread: None,
+///           usage: None, limits_ram: None, gpu_share: None, arrival: None },
 /// ];
 /// let p1 = Blueprint { assignment: vec![0, 1], fitness: 0.0, node_load: vec![], scorecard: Default::default() };
 /// let p2 = Blueprint { assignment: vec![1, 0], fitness: 0.0, node_load: vec![], scorecard: Default::default() };

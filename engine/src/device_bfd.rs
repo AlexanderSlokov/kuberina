@@ -39,8 +39,10 @@ use crate::phase1_ffd::{compute_node_loads, max_node_capacity};
 ///     name: "p".into(), namespace: "ns".into(),
 ///     requests: ResourceVector::new(4.0, 8.0, 0.5), tolerations: vec![],
 ///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///     observed: None, gpu_share: Some(GpuShare { devices: 1, milli: 500 }), arrival: None,
+///     anti_affinity_targets: vec![], affinity_indices: vec![],
+///     anti_affinity_indices: vec![], targets_resolved: false,
+///     group_name: String::new(), topology_spread: None,
+///     usage: None, limits_ram: None, gpu_share: Some(GpuShare { devices: 1, milli: 500 }), arrival: None,
 /// };
 /// assert_eq!(consolidating_device_seed(&[pod], &[node]).assignment, vec![0]);
 /// ```
@@ -76,15 +78,19 @@ pub fn consolidating_device_seed(pods: &[Pod], nodes: &[Node]) -> Blueprint {
 ///     name: "cpu".into(), namespace: "ns".into(),
 ///     requests: ResourceVector::new(8.0, 16.0, 0.0), tolerations: vec![],
 ///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///     observed: None, gpu_share: None, arrival: Some(0),
+///     anti_affinity_targets: vec![], affinity_indices: vec![],
+///     anti_affinity_indices: vec![], targets_resolved: false,
+///     group_name: String::new(), topology_spread: None,
+///     usage: None, limits_ram: None, gpu_share: None, arrival: Some(0),
 /// };
 /// let gpu_pod = Pod {
 ///     name: "gpu".into(), namespace: "ns".into(),
 ///     requests: ResourceVector::new(4.0, 8.0, 1.0), tolerations: vec![],
 ///     node_selector: HashMap::new(), affinity_targets: vec![],
-///     anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///     observed: None, gpu_share: Some(GpuShare { devices: 1, milli: 1000 }), arrival: Some(1),
+///     anti_affinity_targets: vec![], affinity_indices: vec![],
+///     anti_affinity_indices: vec![], targets_resolved: false,
+///     group_name: String::new(), topology_spread: None,
+///     usage: None, limits_ram: None, gpu_share: Some(GpuShare { devices: 1, milli: 1000 }), arrival: Some(1),
 /// };
 /// let bp = overload_device_seed(&[cpu_hog, gpu_pod], &[node]);
 /// assert_eq!(bp.assignment[1], 0);

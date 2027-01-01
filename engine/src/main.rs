@@ -25,6 +25,7 @@ use kuberina_engine::blueprint_yaml::BlueprintVerdict;
 use kuberina_engine::device_bfd::consolidating_device_seed;
 use kuberina_engine::fitness::compute_fitness;
 use kuberina_engine::gpu_ir::check_device_inputs;
+use kuberina_engine::memory_pack::{PackMemoryBy, apply_memory_packing};
 use kuberina_engine::model::{
     Blueprint, FfdWeights, FitnessWeights, GaConfig, Node, Pod, PodGroup,
 };
@@ -52,9 +53,12 @@ struct Cli {
     /// Output path for the generated Blueprint YAML file.
     #[arg(long, default_value = "blueprint.yaml")]
     out: String,
-    /// Keep this percentage of each node capacity free in [0, 100).
+    /// Keep this percentage of each node capacity free in [0, 100) for cluster growth; does not prevent out-of-memory (OOM) kills.
     #[arg(long)]
     headroom: Option<f64>,
+    /// Memory target used for packing: `request`, `usage-p99`, `usage-peak`, or `limit`.
+    #[arg(long, value_name = "MODE", default_value = "request")]
+    pack_memory_by: PackMemoryBy,
     /// Allow Pods to stay unplaced: `in-order` (by `arrival`) or `free` (IR v1 §4.1).
     #[arg(long)]
     admission: Option<Admission>,
@@ -85,6 +89,7 @@ fn main() {
         &cli.out,
         validate_headroom(cli.headroom),
         cli.admission,
+        cli.pack_memory_by,
         PhaseSwitches {
             no_ga: cli.no_ga,
             no_repair: cli.no_repair,
@@ -152,10 +157,14 @@ fn run_engine(
     out_path: &str,
     headroom: Option<f64>,
     admission: Option<Admission>,
+    pack_memory_by: PackMemoryBy,
     switches: PhaseSwitches,
 ) {
     let start = Instant::now();
-    let (raw_nodes, daemon_sets, pods, groups) = load_inputs(infra_path, workloads_path);
+    let (raw_nodes, daemon_sets, mut pods, groups) = load_inputs(infra_path, workloads_path);
+    for warning in apply_memory_packing(&mut pods, pack_memory_by) {
+        eprintln!("{warning}");
+    }
     let order = walk_order(admission, &pods);
     check_no_repair(switches.no_repair, order.is_some());
     eprintln!(
@@ -201,6 +210,7 @@ fn run_engine(
         daemon_sets.len(),
         headroom,
         admission,
+        pack_memory_by,
         out_path,
         Palette::for_stdout(switches.no_color),
         start,
@@ -250,6 +260,7 @@ fn finish_and_exit(
     daemonset_count: usize,
     headroom: Option<f64>,
     admission: Option<Admission>,
+    pack_memory_by: PackMemoryBy,
     out_path: &str,
     style: Palette,
     start: Instant,
@@ -259,6 +270,7 @@ fn finish_and_exit(
     let written = BlueprintVerdict {
         feasible: !matches!(verdict, Verdict::Infeasible { .. }),
         admission,
+        pack_memory_by,
     };
     let ctx = ReportContext {
         best,
