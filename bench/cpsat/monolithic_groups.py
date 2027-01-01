@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from cpsat.ir_model import ClusterInstance, NodeSpec, PodGroupSpec
+from cpsat.quantity import MILLI_PER_GPU
 from cpsat.solver_port import CpSatPort, VarLike
 
 
@@ -16,6 +17,9 @@ class GroupModelState(Protocol):
     x_vars: dict[tuple[int, int], VarLike]
     placed_vars: dict[int, VarLike]
     active_vars: dict[int, VarLike]
+    card_load_vars: dict[tuple[int, int], VarLike]
+    partial_dev_vars: dict[tuple[int, int, int], VarLike]
+    has_frac_vars: dict[tuple[int, int], VarLike]
     pod_eligible: dict[int, list[int]]
 
 
@@ -55,6 +59,7 @@ def add_group_constraints(
 
 def apply_hints_and_fixed_assignment(
     state: GroupModelState,
+    instance: ClusterInstance,
     hint_assignment: Mapping[int, int] | None,
     fix_assignment: Mapping[int, int] | None,
 ) -> bool:
@@ -63,10 +68,10 @@ def apply_hints_and_fixed_assignment(
     Returns `True` when `fix_assignment` places a Pod on an ineligible node.
 
     Example:
-        invalid = apply_hints_and_fixed_assignment(state, hint=phase1, fix=None)
+        invalid = apply_hints_and_fixed_assignment(state, instance, hint=phase1, fix=None)
     """
     if hint_assignment is not None:
-        _apply_hints(state, hint_assignment)
+        _apply_hints(state, instance, hint_assignment)
     if fix_assignment is not None:
         return _apply_fixed_assignment(state, fix_assignment)
     return False
@@ -179,7 +184,7 @@ def _node_matches_group(node: NodeSpec, group: PodGroupSpec) -> bool:
     return all(node.labels.get(k) == v for k, v in group.node_selector.items())
 
 
-def _apply_hints(state: GroupModelState, hint: Mapping[int, int]) -> None:
+def _apply_hints(state: GroupModelState, instance: ClusterInstance, hint: Mapping[int, int]) -> None:
     active_nodes = set(hint.values())
     for p, p_var in state.placed_vars.items():
         state.port.add_hint(p_var, 1 if p in hint else 0)
@@ -187,6 +192,61 @@ def _apply_hints(state: GroupModelState, hint: Mapping[int, int]) -> None:
         state.port.add_hint(x_var, 1 if hint.get(p) == n else 0)
     for n, a_var in state.active_vars.items():
         state.port.add_hint(a_var, 1 if n in active_nodes else 0)
+    _apply_card_hints(state, instance, hint)
+
+
+def _apply_card_hints(state: GroupModelState, instance: ClusterInstance, hint: Mapping[int, int]) -> None:
+    by_node: dict[int, list[int]] = {}
+    for p, n in hint.items():
+        pod = instance.pods[p]
+        if pod.gpu_devices > 0 and pod.gpu_milli < MILLI_PER_GPU:
+            by_node.setdefault(n, []).append(p)
+    for n, node in enumerate(instance.nodes):
+        if node.gpu_devices is None or (n, 0) not in state.card_load_vars:
+            continue
+        _hint_one_node_cards(state, instance, n, node.gpu_devices, by_node.get(n, []))
+
+
+def _hint_one_node_cards(
+    state: GroupModelState,
+    instance: ClusterInstance,
+    node_idx: int,
+    num_cards: int,
+    frac_pods: list[int],
+) -> None:
+    ordered_pods = sorted(frac_pods, key=lambda p: (-instance.pods[p].gpu_milli, p))
+    loads = [0] * num_cards
+    placements: dict[int, list[int]] = {}
+    for p in ordered_pods:
+        pod = instance.pods[p]
+        if pod.gpu_devices >= num_cards:
+            loads = [ld + pod.gpu_milli for ld in loads]
+            continue
+        chosen = _best_fit_cards(loads, pod.gpu_devices, pod.gpu_milli)
+        for d in chosen:
+            loads[d] += pod.gpu_milli
+        placements[p] = chosen
+    order = sorted(range(num_cards), key=lambda d: (-loads[d], d))
+    rank = {orig: new_pos for new_pos, orig in enumerate(order)}
+    for new_pos, orig in enumerate(order):
+        state.port.add_hint(state.card_load_vars[(node_idx, new_pos)], min(MILLI_PER_GPU, loads[orig]))
+        if (node_idx, new_pos) in state.has_frac_vars:
+            state.port.add_hint(state.has_frac_vars[(node_idx, new_pos)], 1 if loads[orig] > 0 else 0)
+    for p, chosen in placements.items():
+        mapped = {rank[d] for d in chosen}
+        for d in range(num_cards):
+            if (p, node_idx, d) in state.partial_dev_vars:
+                state.port.add_hint(state.partial_dev_vars[(p, node_idx, d)], 1 if d in mapped else 0)
+
+
+def _best_fit_cards(loads: list[int], count: int, milli: int) -> list[int]:
+    viable = sorted(
+        (d for d, ld in enumerate(loads) if MILLI_PER_GPU - ld >= milli),
+        key=lambda d: (MILLI_PER_GPU - loads[d], d),
+    )
+    if len(viable) >= count:
+        return viable[:count]
+    return sorted(range(len(loads)), key=lambda d: (loads[d], d))[:count]
 
 
 def _apply_fixed_assignment(state: GroupModelState, fixed: Mapping[int, int]) -> bool:

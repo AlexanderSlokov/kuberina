@@ -147,7 +147,7 @@ def _summarize_kuberina_bp(
 
 
 def _run_cpsat_mode(
-    req: CompareRequest, _instance: ClusterInstance, mode: str, budget: float
+    req: CompareRequest, instance: ClusterInstance, mode: str, budget: float
 ) -> dict[str, object]:
     if mode not in ("cpsat_monolithic", "cpsat_monolithic_warm", "cpsat_pop"):
         raise ValueError(
@@ -160,13 +160,25 @@ def _run_cpsat_mode(
     metrics_path = run_dir / "metrics.json"
     cmd = _build_cpsat_cmd(req, mode, budget, bp_path, metrics_path)
     cwd = Path(__file__).resolve().parents[1]
-    _code, _wall, child_rss = _run_command_with_rss(cmd, run_dir / "stdout.txt", run_dir / "stderr.txt", cwd=cwd)
+    code, wall, child_rss = _run_command_with_rss(cmd, run_dir / "stdout.txt", run_dir / "stderr.txt", cwd=cwd)
     if not metrics_path.exists():
-        raise RuntimeError(f"mode {mode!r} produced no metrics at {metrics_path}; inspect {run_dir / 'stderr.txt'}")
+        return _failed_cpsat_row(mode, budget, code, len(instance.pods), wall, child_rss)
     payload = json.loads(metrics_path.read_text(encoding="utf-8"))
     if bool(payload.get("feasible")):
         _maybe_verify(req, bp_path)
     return _format_cpsat_row(mode, budget, payload, child_rss)
+
+
+def _failed_cpsat_row(
+    mode: str, budget: float, code: int, total_pods: int, wall: float, peak_rss_mb: float
+) -> dict[str, object]:
+    status = "OOM_KILLED" if code in (-9, 137) else f"FAILED_EXIT_{code}"
+    return {
+        "mode": mode, "budget_s": budget, "status": status,
+        "placed_pods": 0, "unplaced_pods": total_pods,
+        "active_nodes": 0, "placed_gpu": 0.0,
+        "wall_seconds": wall, "peak_rss_mb": peak_rss_mb, "mip_gap_pct": None,
+    }
 
 
 def _build_cpsat_cmd(

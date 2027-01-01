@@ -240,3 +240,60 @@ def test_hint_and_verify_blueprint_modes() -> None:
     )
     assert warm.outcome.optimal
     assert warm.placed_pods == 8
+
+
+def test_compact_anti_affinity_avoids_colocation(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": f"n{i}", "allocatable": {"cpu": 8, "ram": "16Gi"}}
+                for i in range(4)
+            ]
+        },
+        infra,
+        "t",
+    )
+    # 35 replicas of self-anti-affinity -> 595 pairs (> PAIRWISE_ANTI_AFFINITY_LIMIT=500).
+    write_yaml_document(
+        {
+            "namespaces": {
+                "svc": [
+                    {
+                        "name": "a",
+                        "replicas": 4,
+                        "requests": {"cpu": 1, "ram": "1Gi"},
+                        "antiAffinity": ["svc/a"],
+                    },
+                    {
+                        "name": "b",
+                        "replicas": 35,
+                        "requests": {"cpu": 0.1, "ram": "0.1Gi"},
+                        "antiAffinity": ["svc/b"],
+                    },
+                ]
+            }
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=10.0, num_workers=2))
+    assert res.outcome.feasible
+    a_nodes = [res.assignment[i] for i, p in enumerate(inst.pods) if p.declaration == "svc/a"]
+    assert len(set(a_nodes)) == 4
+
+
+def test_complete_card_hints_on_admission_fixture() -> None:
+    inst = load_cluster_instance(
+        ENGINE_DATA / "admission_infra.yaml",
+        ENGINE_DATA / "admission_workloads.yaml",
+    )
+    seed = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    warm = solve_monolithic(
+        inst,
+        SolveConfig(time_limit_s=5.0, num_workers=2, admission="free", hint_assignment=seed.assignment),
+    )
+    assert warm.outcome.feasible
+    assert warm.placed_gpu >= seed.placed_gpu

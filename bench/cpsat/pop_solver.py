@@ -33,6 +33,7 @@ class PopConfig:
     partition_strategy: str = "random"
     include_soft_affinity: bool = True
     include_soft_spread: bool = True
+    max_residual_pairs: int = 250_000
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,17 @@ def _run_residual_if_needed(
 ) -> dict[str, object] | None:
     if not unplaced:
         return None
+    if rem_budget <= 0.3 or len(unplaced) * len(instance.nodes) > config.max_residual_pairs:
+        return {
+            "label": "residual",
+            "status": "SKIPPED_OVER_BUDGET",
+            "feasible": False,
+            "placed_pods": 0,
+            "unplaced_pods": len(unplaced),
+            "wall_seconds": 0.0,
+            "build_seconds": 0.0,
+            "mip_gap_pct": None,
+        }
     rem_caps = _remaining_node_caps(instance, assignment)
     rem_cards = _remaining_card_caps(instance, card_loads)
     res_cfg = SolveConfig(
@@ -307,7 +319,7 @@ def _derive_pop_status(
     if admission == "free":
         if placed_count > 0 or (statuses and all(st in ("OPTIMAL", "FEASIBLE") for st in statuses)):
             return "FEASIBLE", True
-        if any(st == "UNKNOWN" for st in statuses):
+        if any(st in ("UNKNOWN", "SKIPPED_OVER_BUDGET") for st in statuses):
             return "UNKNOWN", False
         return "INFEASIBLE", False
     if unplaced_count == 0 and (residual_summary is None or bool(residual_summary["feasible"])):

@@ -113,6 +113,39 @@ def test_pop_status_reports_unknown_on_free_timeout() -> None:
     assert not feasible
 
 
+def test_pop_skips_oversized_residual_cleanly(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": f"n{i}", "allocatable": {"cpu": 2, "ram": "4Gi"}}
+                for i in range(2)
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "app": [{"name": "p", "replicas": 6, "requests": {"cpu": 1, "ram": "1Gi"}}]
+            }
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_pop(
+        inst,
+        PopConfig(partitions=2, time_limit_s=5.0, num_workers=2, admission="free", max_residual_pairs=1),
+    )
+    assert res.feasible
+    assert res.status == "FEASIBLE"
+    assert res.residual_outcome is not None
+    assert res.residual_outcome["status"] == "SKIPPED_OVER_BUDGET"
+
+
 def test_pop_wave_budget_respects_total_time() -> None:
     max_par, sub_workers, sub_time = compute_subproblem_budget(
         16, PopConfig(partitions=16, time_limit_s=30.0, num_workers=8, residual_time_fraction=0.25)

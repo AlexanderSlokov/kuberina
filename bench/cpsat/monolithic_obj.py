@@ -19,6 +19,7 @@ WEIGHT_SPREAD = 3
 WEIGHT_FRAG = 1
 GPU_DOMINANCE_PER_UNIT = 32_000
 MAX_OBJECTIVE_BUDGET = 10**14
+PAIRWISE_ANTI_AFFINITY_LIMIT = 500
 
 
 def attach_objective(
@@ -56,7 +57,92 @@ def _affinity_penalty_terms(
     terms: list[ExprLike] = []
     for pod_idx, pod in enumerate(instance.pods):
         terms.extend(_pod_affinity_terms(port, pod_idx, pod, x_vars, by_pod_nodes))
-        terms.extend(_pod_anti_affinity_terms(port, pod_idx, pod, x_vars, by_pod_nodes))
+    total_pairs = sum(len(pod.anti_affinity_indices) for pod in instance.pods)
+    if total_pairs <= PAIRWISE_ANTI_AFFINITY_LIMIT:
+        for pod_idx, pod in enumerate(instance.pods):
+            terms.extend(_pod_anti_affinity_terms(port, pod_idx, pod, x_vars, by_pod_nodes))
+        return terms
+    terms.extend(_compact_anti_affinity_terms(port, instance, x_vars, by_pod_nodes))
+    return terms
+
+
+def _compact_anti_affinity_terms(
+    port: CpSatPort,
+    instance: ClusterInstance,
+    x_vars: Mapping[tuple[int, int], VarLike],
+    by_pod_nodes: Mapping[int, list[int]],
+) -> list[ExprLike]:
+    by_decl: dict[str, list[int]] = {}
+    for idx, pod in enumerate(instance.pods):
+        by_decl.setdefault(pod.declaration, []).append(idx)
+    edges = _collect_declaration_anti_edges(instance)
+    terms: list[ExprLike] = []
+    for e_idx, (decl_a, decl_b) in enumerate(sorted(edges)):
+        if decl_a == decl_b:
+            terms.extend(_self_anti_terms(port, e_idx, by_decl[decl_a], x_vars, by_pod_nodes))
+            continue
+        terms.extend(_cross_anti_terms(port, e_idx, by_decl[decl_a], by_decl[decl_b], x_vars, by_pod_nodes))
+    return terms
+
+
+def _collect_declaration_anti_edges(instance: ClusterInstance) -> set[tuple[str, str]]:
+    edges: set[tuple[str, str]] = set()
+    for pod in instance.pods:
+        for other_idx in pod.anti_affinity_indices:
+            other_decl = instance.pods[other_idx].declaration
+            lo, hi = (pod.declaration, other_decl) if pod.declaration <= other_decl else (other_decl, pod.declaration)
+            edges.add((lo, hi))
+    return edges
+
+
+def _group_vars_by_node(
+    pod_indices: list[int],
+    x_vars: Mapping[tuple[int, int], VarLike],
+    by_pod_nodes: Mapping[int, list[int]],
+) -> dict[int, list[VarLike]]:
+    by_node: dict[int, list[VarLike]] = {}
+    for p in pod_indices:
+        for n in by_pod_nodes.get(p, ()):
+            by_node.setdefault(n, []).append(x_vars[(p, n)])
+    return by_node
+
+
+def _self_anti_terms(
+    port: CpSatPort,
+    e_idx: int,
+    pod_indices: list[int],
+    x_vars: Mapping[tuple[int, int], VarLike],
+    by_pod_nodes: Mapping[int, list[int]],
+) -> list[ExprLike]:
+    terms: list[ExprLike] = []
+    for n, node_vars in _group_vars_by_node(pod_indices, x_vars, by_pod_nodes).items():
+        if len(node_vars) < 2:
+            continue
+        excess = port.new_int_var(0, len(node_vars) - 1, f"aex_{e_idx}_{n}")
+        port.add(sum(node_vars) - 1 <= excess)
+        terms.append(WEIGHT_AFFINITY * excess)
+    return terms
+
+
+def _cross_anti_terms(
+    port: CpSatPort,
+    e_idx: int,
+    pods_a: list[int],
+    pods_b: list[int],
+    x_vars: Mapping[tuple[int, int], VarLike],
+    by_pod_nodes: Mapping[int, list[int]],
+) -> list[ExprLike]:
+    map_a = _group_vars_by_node(pods_a, x_vars, by_pod_nodes)
+    map_b = _group_vars_by_node(pods_b, x_vars, by_pod_nodes)
+    terms: list[ExprLike] = []
+    for n in sorted(set(map_a).intersection(map_b)):
+        has_a = port.new_bool_var(f"aa_{e_idx}_{n}")
+        has_b = port.new_bool_var(f"ab_{e_idx}_{n}")
+        clash = port.new_bool_var(f"ac_{e_idx}_{n}")
+        port.add(sum(map_a[n]) <= len(map_a[n]) * has_a)
+        port.add(sum(map_b[n]) <= len(map_b[n]) * has_b)
+        port.add(has_a + has_b - 1 <= clash)
+        terms.append(WEIGHT_AFFINITY * clash)
     return terms
 
 

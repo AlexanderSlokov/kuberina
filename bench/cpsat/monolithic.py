@@ -58,6 +58,7 @@ class _ModelState:
     card_load_vars: dict[tuple[int, int], VarLike]
     full_gpu_terms: dict[int, list[tuple[int, VarLike]]]
     partial_dev_vars: dict[tuple[int, int, int], VarLike]
+    has_frac_vars: dict[tuple[int, int], VarLike]
     pod_eligible: dict[int, list[int]]
     node_pods: dict[int, list[int]]
 
@@ -113,7 +114,7 @@ def _build_model(
         return state, True
     _add_node_active_and_capacity(state, instance, target_nodes, node_cap_override)
     _add_card_gpu_constraints(state, instance, target_nodes, card_capacities)
-    if apply_hints_and_fixed_assignment(state, config.hint_assignment, config.fix_assignment):
+    if apply_hints_and_fixed_assignment(state, instance, config.hint_assignment, config.fix_assignment):
         return state, True
     attach_objective(
         state.port,
@@ -148,7 +149,7 @@ def _init_model_state(
             x_vars[(p, n)] = port.new_bool_var(f"x_{p}_{n}")
             node_pods[n].append(p)
     active_vars = {n: port.new_bool_var(f"act_{n}") for n in target_nodes if node_pods[n]}
-    return _ModelState(port, x_vars, placed_vars, active_vars, {}, {}, {}, pod_eligible, node_pods)
+    return _ModelState(port, x_vars, placed_vars, active_vars, {}, {}, {}, {}, pod_eligible, node_pods)
 
 
 def _add_pod_linking(state: _ModelState, admission: str | None) -> bool:
@@ -311,6 +312,7 @@ def _link_whole_and_fractional_cards(
     has_frac: list[VarLike] = []
     for pos, d in enumerate(full_free):
         flag = state.port.new_bool_var(f"hf_{node_idx}_{d}")
+        state.has_frac_vars[(node_idx, d)] = flag
         state.port.add(loads[d] <= MILLI_PER_GPU * flag)
         if pos > 0 and full_free[pos - 1] == d - 1 and card_caps[d - 1] == card_caps[d]:
             state.port.add(has_frac[-1] >= flag)
