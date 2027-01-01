@@ -7,6 +7,7 @@ and per-card capacities, and runs a global residual pass over unplaced Pods.
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from collections.abc import Mapping
@@ -160,6 +161,21 @@ def _partition_fits_group(
     return sum(1 for c in counts if c > 0) >= group.min_members
 
 
+def compute_subproblem_budget(num_active: int, config: PopConfig) -> tuple[int, int, float]:
+    """Return `(max_parallel, sub_workers, sub_time_s)` sized for sequential executor waves.
+
+    Example:
+        >>> compute_subproblem_budget(16, PopConfig(partitions=16, time_limit_s=30.0, num_workers=8))
+        (8, 1, 11.25)
+    """
+    max_parallel = min(num_active, max(1, config.num_workers))
+    waves = math.ceil(num_active / max_parallel)
+    sub_workers = max(1, config.num_workers // max_parallel)
+    sub_budget = config.time_limit_s * (1.0 - config.residual_time_fraction)
+    sub_time = max(0.1, sub_budget / waves)
+    return max_parallel, sub_workers, sub_time
+
+
 def _run_subproblems(
     instance: ClusterInstance,
     parts: list[tuple[tuple[int, ...], tuple[int, ...]]],
@@ -168,9 +184,7 @@ def _run_subproblems(
     active_parts = [(idx, n_ids, p_ids) for idx, (n_ids, p_ids) in enumerate(parts) if n_ids and p_ids]
     if not active_parts:
         return []
-    max_parallel = min(len(active_parts), max(1, config.num_workers))
-    sub_workers = max(1, config.num_workers // max_parallel)
-    sub_time = max(0.1, config.time_limit_s * (1.0 - config.residual_time_fraction))
+    max_parallel, sub_workers, sub_time = compute_subproblem_budget(len(active_parts), config)
 
     def _solve_one(item: tuple[int, tuple[int, ...], tuple[int, ...]]) -> MonolithicResult:
         part_idx, n_ids, p_ids = item
@@ -237,6 +251,7 @@ def _run_residual_if_needed(
         card_capacities=rem_cards,
         node_cap_override=rem_caps,
         pod_subset=tuple(unplaced),
+        prior_assignment=assignment,
     )
     if res.outcome.feasible:
         assignment.update(res.assignment)

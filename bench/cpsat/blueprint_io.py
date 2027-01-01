@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from alibaba.consolidation_eval import assert_clean_inspection
-from alibaba.yaml_io import write_yaml_document
+from alibaba.yaml_io import read_yaml_document, write_yaml_document
 from cpsat.ir_model import ClusterInstance
 
 IR_API_VERSION = "kuberina.io/v1"
@@ -51,6 +51,29 @@ def write_blueprint(document: Mapping[str, object], out_path: Path, banner: str)
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_yaml_document(document, out_path, banner)
+
+
+def load_blueprint_assignment(instance: ClusterInstance, blueprint_path: Path) -> dict[int, int]:
+    """Read an IR v1 Blueprint YAML and return `{pod_idx: node_idx}`.
+
+    Example:
+        assignment = load_blueprint_assignment(instance, Path("blueprint.yaml"))
+    """
+    doc = read_yaml_document(blueprint_path)
+    raw_solution = doc.get("solution") or {}
+    if not isinstance(raw_solution, Mapping):
+        raise ValueError(f"{blueprint_path} solution is {type(raw_solution).__name__}; expected YAML mapping")
+    pod_index = {pod.identity: i for i, pod in enumerate(instance.pods)}
+    node_index = {node.name: i for i, node in enumerate(instance.nodes)}
+    assignment: dict[int, int] = {}
+    for pod_id, node_name in raw_solution.items():
+        pid_str, node_str = str(pod_id), str(node_name)
+        if pid_str not in pod_index:
+            raise ValueError(f"{blueprint_path} names unknown Pod {pid_str!r}; expected an identity from workloads")
+        if node_str not in node_index:
+            raise ValueError(f"{blueprint_path} names unknown node {node_str!r}; expected a node from infra")
+        assignment[pod_index[pid_str]] = node_index[node_str]
+    return assignment
 
 
 def run_kuberina_check(

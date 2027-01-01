@@ -149,9 +149,10 @@ def _summarize_kuberina_bp(
 def _run_cpsat_mode(
     req: CompareRequest, _instance: ClusterInstance, mode: str, budget: float
 ) -> dict[str, object]:
-    if mode not in ("cpsat_monolithic", "cpsat_pop"):
+    if mode not in ("cpsat_monolithic", "cpsat_monolithic_warm", "cpsat_pop"):
         raise ValueError(
-            f"unknown compare mode {mode!r}; expected kuberina_phase1, kuberina_ga, cpsat_monolithic, or cpsat_pop"
+            f"unknown compare mode {mode!r}; expected kuberina_phase1, kuberina_ga, "
+            "cpsat_monolithic, cpsat_monolithic_warm, or cpsat_pop"
         )
     run_dir = req.out_dir / f"{mode}_{int(budget)}s"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -171,7 +172,7 @@ def _run_cpsat_mode(
 def _build_cpsat_cmd(
     req: CompareRequest, mode: str, budget: float, bp_path: Path, metrics_path: Path
 ) -> list[str]:
-    solver_mode = "monolithic" if mode == "cpsat_monolithic" else "pop"
+    solver_mode = "pop" if mode == "cpsat_pop" else "monolithic"
     cmd = [
         sys.executable, "-m", "cpsat.cli", "solve",
         "--infra", str(req.infra), "--workloads", str(req.workloads), "--out", str(bp_path),
@@ -180,6 +181,13 @@ def _build_cpsat_cmd(
         "--pack-memory-by", req.pack_memory_by, "--seed", str(req.seed),
         "--metrics-out", str(metrics_path),
     ]
+    if mode == "cpsat_monolithic_warm":
+        hint_path = req.out_dir / "kuberina_phase1" / "blueprint.yaml"
+        if not hint_path.exists():
+            raise ValueError(
+                f"mode 'cpsat_monolithic_warm' requires kuberina_phase1 blueprint at {hint_path}"
+            )
+        cmd.extend(["--hint-blueprint", str(hint_path)])
     if req.admission is not None:
         cmd.extend(["--admission", req.admission])
     if req.headroom is not None:
@@ -190,7 +198,7 @@ def _build_cpsat_cmd(
 def _format_cpsat_row(
     mode: str, budget: float, payload: Mapping[str, object], child_rss: float
 ) -> dict[str, object]:
-    if mode == "cpsat_monolithic":
+    if mode in ("cpsat_monolithic", "cpsat_monolithic_warm"):
         out = payload["outcome"]
         peak = max(float(out.get("peak_rss_mb", 0.0)), child_rss)  # type: ignore[union-attr]
         return {
@@ -214,6 +222,10 @@ def _format_cpsat_row(
 def _run_command_with_rss(
     cmd: list[str], stdout_path: Path, stderr_path: Path, cwd: Path | None = None
 ) -> tuple[int, float, float]:
+    # Prefer /usr/bin/time on Linux so peak RSS excludes the forked Python parent footprint.
+    time_bin = Path("/usr/bin/time")
+    if sys.platform != "win32" and time_bin.is_file():
+        return _run_with_gnu_time(time_bin, cmd, stdout_path, stderr_path, cwd)
     t0 = time.perf_counter()
     with stdout_path.open("w", encoding="utf-8") as out_f, stderr_path.open("w", encoding="utf-8") as err_f:
         proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, cwd=cwd)
@@ -225,6 +237,30 @@ def _run_command_with_rss(
         code = proc.wait()
         rss = _windows_child_peak_rss_mb(int(getattr(proc, "_handle", 0)))
         return code, round(time.perf_counter() - t0, 4), rss
+
+
+def _run_with_gnu_time(
+    time_bin: Path, cmd: list[str], stdout_path: Path, stderr_path: Path, cwd: Path | None
+) -> tuple[int, float, float]:
+    rss_path = stdout_path.with_suffix(".rss")
+    wrapped = [str(time_bin), "-f", "%M", "-o", str(rss_path), *cmd]
+    t0 = time.perf_counter()
+    with stdout_path.open("w", encoding="utf-8") as out_f, stderr_path.open("w", encoding="utf-8") as err_f:
+        code = subprocess.run(wrapped, stdout=out_f, stderr=err_f, cwd=cwd, check=False).returncode
+    wall = round(time.perf_counter() - t0, 4)
+    rss_mb = _parse_rss_kb_file(rss_path)
+    return code, wall, rss_mb
+
+
+def _parse_rss_kb_file(rss_path: Path) -> float:
+    if not rss_path.exists():
+        return 0.0
+    text = rss_path.read_text(encoding="utf-8").strip()
+    rss_path.unlink(missing_ok=True)
+    try:
+        return round(float(text.splitlines()[-1]) / 1024.0, 2)
+    except (IndexError, ValueError):
+        return 0.0
 
 
 def _windows_child_peak_rss_mb(handle: int) -> float:

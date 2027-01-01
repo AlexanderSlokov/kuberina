@@ -145,6 +145,10 @@ class CpSatPort:
         """Set the linear objective to minimize."""
         self._model.minimize(expr)
 
+    def add_hint(self, var: VarLike, value: int) -> None:
+        """Supply a warm-start hint value for `var`."""
+        self._model.add_hint(var, value)
+
     def solve(
         self, time_limit_s: float, num_workers: int, random_seed: int
     ) -> tuple[SolverOutcome, Callable[[VarLike], int]]:

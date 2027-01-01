@@ -214,3 +214,29 @@ def test_mixed_whole_and_fractional_cards_stay_separate(tmp_path: Path) -> None:
     assert free.outcome.optimal
     assert free.placed_gpu == 1.6
     assert free.card_loads[0] in ([600, 1000], [1000, 600])
+
+
+def test_hint_and_verify_blueprint_modes() -> None:
+    inst = load_cluster_instance(
+        ENGINE_DATA / "gpu_devices_infra.yaml",
+        ENGINE_DATA / "gpu_devices_workloads.yaml",
+    )
+    legal = {i: 0 for i in range(8)}
+    verified = solve_monolithic(
+        inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free", fix_assignment=legal)
+    )
+    assert verified.outcome.optimal
+    assert verified.placed_pods == 8
+    assert verified.placed_gpu == 4.8
+
+    illegal = {i: 0 for i in range(9)}
+    rejected = solve_monolithic(
+        inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free", fix_assignment=illegal)
+    )
+    assert not rejected.outcome.feasible
+
+    warm = solve_monolithic(
+        inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free", hint_assignment=legal)
+    )
+    assert warm.outcome.optimal
+    assert warm.placed_pods == 8

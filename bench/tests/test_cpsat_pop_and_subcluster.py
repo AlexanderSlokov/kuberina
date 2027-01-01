@@ -11,7 +11,13 @@ from cpsat.blueprint_io import build_blueprint_document, run_kuberina_check, wri
 from cpsat.compare import CompareRequest, run_comparison
 from cpsat.ir_parse import load_cluster_instance
 from cpsat.monolithic import SolveConfig, solve_monolithic
-from cpsat.pop_solver import PopConfig, _derive_pop_status, partition_cluster, solve_pop
+from cpsat.pop_solver import (
+    PopConfig,
+    _derive_pop_status,
+    compute_subproblem_budget,
+    partition_cluster,
+    solve_pop,
+)
 from cpsat.subcluster import sample_subcluster
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -105,6 +111,81 @@ def test_pop_status_reports_unknown_on_free_timeout() -> None:
     status, feasible = _derive_pop_status("free", 0, 10, [{"status": "UNKNOWN"}], None)
     assert status == "UNKNOWN"
     assert not feasible
+
+
+def test_pop_wave_budget_respects_total_time() -> None:
+    max_par, sub_workers, sub_time = compute_subproblem_budget(
+        16, PopConfig(partitions=16, time_limit_s=30.0, num_workers=8, residual_time_fraction=0.25)
+    )
+    assert (max_par, sub_workers, sub_time) == (8, 1, 11.25)
+
+
+def test_pop_residual_places_remaining_members_of_satisfied_gang(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {"nodes": [{"name": "n0", "allocatable": {"cpu": 16, "ram": "64Gi"}}]},
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {"ai": [{"name": "g", "replicas": 6, "requests": {"cpu": 1, "ram": "2Gi"}}]},
+            "groups": [{"name": "g0", "members": ["ai/g"], "min_members": 4}],
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    prior = {0: 0, 1: 0, 2: 0, 3: 0}
+    res = solve_monolithic(
+        inst,
+        SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"),
+        pod_subset=(4, 5),
+        prior_assignment=prior,
+    )
+    assert res.outcome.optimal
+    assert res.placed_pods == 2
+
+
+def test_pop_residual_locks_colocate_gang_to_prior_node(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": "n0", "allocatable": {"cpu": 16, "ram": "64Gi"}},
+                {"name": "n1", "allocatable": {"cpu": 16, "ram": "64Gi"}},
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {"ai": [{"name": "g", "replicas": 4, "requests": {"cpu": 1, "ram": "2Gi"}}]},
+            "groups": [{"name": "g0", "members": ["ai/g"], "min_members": 2, "colocate": True}],
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    prior = {0: 1, 1: 1}
+    res = solve_monolithic(
+        inst,
+        SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"),
+        pod_subset=(2, 3),
+        prior_assignment=prior,
+    )
+    assert res.outcome.optimal
+    assert res.assignment == {2: 1, 3: 1}
+    kuberina_bin = _find_kuberina_bin()
+    if kuberina_bin is not None:
+        merged = {**prior, **res.assignment}
+        bp_path = tmp_path / "bp.yaml"
+        write_blueprint(build_blueprint_document(inst, merged, True, "free"), bp_path, "test")
+        out = run_kuberina_check(kuberina_bin, infra, work, bp_path, require_all_assigned=False)
+        assert "Check passed: 0 hard constraint violations." in out
 
 
 def test_compare_runs_isolated_cpsat_subprocesses_with_rss(tmp_path: Path) -> None:

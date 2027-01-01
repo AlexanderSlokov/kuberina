@@ -11,7 +11,8 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from cpsat.ir_model import CapacityVec, ClusterInstance, NodeSpec, PodGroupSpec
+from cpsat.ir_model import CapacityVec, ClusterInstance
+from cpsat.monolithic_groups import add_group_constraints, apply_hints_and_fixed_assignment
 from cpsat.monolithic_obj import attach_objective
 from cpsat.quantity import MILLI_PER_GPU, scale_capacity, scale_demand
 from cpsat.solver_port import CpSatPort, SolverOutcome, VarLike, process_peak_rss_mb
@@ -27,6 +28,8 @@ class SolveConfig:
     admission: str | None = None
     include_soft_affinity: bool = True
     include_soft_spread: bool = True
+    hint_assignment: Mapping[int, int] | None = None
+    fix_assignment: Mapping[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,7 @@ def solve_monolithic(
     node_cap_override: Mapping[int, CapacityVec] | None = None,
     pod_subset: tuple[int, ...] | None = None,
     node_subset: tuple[int, ...] | None = None,
+    prior_assignment: Mapping[int, int] | None = None,
 ) -> MonolithicResult:
     """Solve `instance` (or a subset with residual capacities) via monolithic CP-SAT.
 
@@ -79,7 +83,7 @@ def solve_monolithic(
         return _empty_result(instance, config)
     t_build = time.perf_counter()
     state, forced_infeasible = _build_model(
-        instance, config, target_pods, target_nodes, card_capacities, node_cap_override
+        instance, config, target_pods, target_nodes, card_capacities, node_cap_override, prior_assignment
     )
     build_s = round(time.perf_counter() - t_build, 4)
     if forced_infeasible:
@@ -100,14 +104,17 @@ def _build_model(
     target_nodes: tuple[int, ...],
     card_capacities: Mapping[int, list[int]] | None,
     node_cap_override: Mapping[int, CapacityVec] | None,
+    prior_assignment: Mapping[int, int] | None,
 ) -> tuple[_ModelState, bool]:
     state = _init_model_state(instance, target_pods, target_nodes, card_capacities, node_cap_override)
     if _add_pod_linking(state, config.admission):
         return state, True
-    if _add_group_constraints(state, instance, target_pods, target_nodes, config.admission):
+    if add_group_constraints(state, instance, target_pods, target_nodes, config.admission, prior_assignment):
         return state, True
     _add_node_active_and_capacity(state, instance, target_nodes, node_cap_override)
     _add_card_gpu_constraints(state, instance, target_nodes, card_capacities)
+    if apply_hints_and_fixed_assignment(state, config.hint_assignment, config.fix_assignment):
+        return state, True
     attach_objective(
         state.port,
         instance,
@@ -155,89 +162,6 @@ def _add_pod_linking(state: _ModelState, admission: str | None) -> bool:
         if admission is None:
             state.port.add(state.placed_vars[p] == 1)
     return False
-
-
-def _add_group_constraints(
-    state: _ModelState,
-    instance: ClusterInstance,
-    target_pods: tuple[int, ...],
-    target_nodes: tuple[int, ...],
-    admission: str | None,
-) -> bool:
-    pod_set = set(target_pods)
-    for g_idx, group in enumerate(instance.groups):
-        present = [p for p in group.pod_indices if p in pod_set]
-        if not present:
-            continue
-        if _add_one_group(state, instance, g_idx, group, present, target_nodes, admission):
-            return True
-    return False
-
-
-def _add_one_group(
-    state: _ModelState,
-    instance: ClusterInstance,
-    g_idx: int,
-    group: PodGroupSpec,
-    present: list[int],
-    target_nodes: tuple[int, ...],
-    admission: str | None,
-) -> bool:
-    g_active = state.port.new_bool_var(f"gact_{g_idx}")
-    if admission is None:
-        state.port.add(g_active == 1)
-    state.port.add(sum(state.placed_vars[p] for p in present) >= group.min_members * g_active)
-    for p in present:
-        state.port.add(state.placed_vars[p] <= g_active)
-    if not group.colocate:
-        return False
-    return _add_colocate_constraints(state, instance, g_idx, group, present, target_nodes, g_active, admission)
-
-
-def _add_colocate_constraints(
-    state: _ModelState,
-    instance: ClusterInstance,
-    g_idx: int,
-    group: PodGroupSpec,
-    present: list[int],
-    target_nodes: tuple[int, ...],
-    g_active: VarLike,
-    admission: str | None,
-) -> bool:
-    common_nodes = _colocate_candidate_nodes(state, instance, group, present, target_nodes)
-    if not common_nodes:
-        if admission is None:
-            return True
-        state.port.add(g_active == 0)
-        return False
-    g_nodes = {n: state.port.new_bool_var(f"gn_{g_idx}_{n}") for n in common_nodes}
-    state.port.add(sum(g_nodes.values()) == g_active)
-    for p in present:
-        for n in state.pod_eligible[p]:
-            state.port.add(state.x_vars[(p, n)] <= g_nodes[n] if n in g_nodes else state.x_vars[(p, n)] == 0)
-    return False
-
-
-def _colocate_candidate_nodes(
-    state: _ModelState,
-    instance: ClusterInstance,
-    group: PodGroupSpec,
-    present: list[int],
-    target_nodes: tuple[int, ...],
-) -> list[int]:
-    union_eligible: set[int] = set()
-    for p in present:
-        union_eligible.update(state.pod_eligible[p])
-    if len(present) == group.min_members:
-        common = set(target_nodes)
-        for p in present:
-            common.intersection_update(state.pod_eligible[p])
-        return sorted(common)
-    return [n for n in sorted(union_eligible) if _node_matches_group(instance.nodes[n], group)]
-
-
-def _node_matches_group(node: NodeSpec, group: PodGroupSpec) -> bool:
-    return all(node.labels.get(k) == v for k, v in group.node_selector.items())
 
 
 def _add_node_active_and_capacity(

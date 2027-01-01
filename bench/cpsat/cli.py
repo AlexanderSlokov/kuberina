@@ -10,7 +10,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 from alibaba.yaml_io import read_yaml_document, write_yaml_document
-from cpsat.blueprint_io import build_blueprint_document, run_kuberina_check, write_blueprint
+from cpsat.blueprint_io import (
+    build_blueprint_document,
+    load_blueprint_assignment,
+    run_kuberina_check,
+    write_blueprint,
+)
 from cpsat.compare import CompareRequest, parse_csv_floats, parse_csv_strings, render_markdown_summary, run_comparison
 from cpsat.ir_parse import load_cluster_instance
 from cpsat.monolithic import SolveConfig, solve_monolithic
@@ -51,8 +56,13 @@ def _cmd_solve(args: argparse.Namespace) -> int:
 
 
 def _execute_solve(instance: object, args: argparse.Namespace) -> tuple[dict[str, object], dict[str, object]]:
+    hint_map, fix_map = _load_optional_blueprints(instance, args)
     if args.mode == "monolithic":
-        res = solve_monolithic(instance, SolveConfig(args.time_limit, args.threads, args.seed, args.admission))  # type: ignore[arg-type]
+        cfg = SolveConfig(
+            args.time_limit, args.threads, args.seed, args.admission,
+            hint_assignment=hint_map, fix_assignment=fix_map,
+        )
+        res = solve_monolithic(instance, cfg)  # type: ignore[arg-type]
         doc = build_blueprint_document(instance, res.assignment, res.outcome.feasible, args.admission)  # type: ignore[arg-type]
         metrics: dict[str, object] = {
             "mode": "monolithic",
@@ -121,6 +131,18 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _load_optional_blueprints(
+    instance: object, args: argparse.Namespace
+) -> tuple[dict[int, int] | None, dict[int, int] | None]:
+    if args.hint_blueprint is not None and args.verify_blueprint is not None:
+        raise ValueError("pass at most one of --hint-blueprint or --verify-blueprint")
+    if args.mode != "monolithic" and (args.hint_blueprint is not None or args.verify_blueprint is not None):
+        raise ValueError(f"--hint-blueprint and --verify-blueprint require --mode monolithic, got {args.mode!r}")
+    hint = load_blueprint_assignment(instance, args.hint_blueprint) if args.hint_blueprint else None  # type: ignore[arg-type]
+    fixed = load_blueprint_assignment(instance, args.verify_blueprint) if args.verify_blueprint else None  # type: ignore[arg-type]
+    return hint, fixed
+
+
 def _add_solve_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("--infra", type=Path, required=True)
     p.add_argument("--workloads", type=Path, required=True)
@@ -134,6 +156,8 @@ def _add_solve_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("--partitions", type=int, default=16)
     p.add_argument("--partition-strategy", choices=("random", "stratified"), default="random")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--hint-blueprint", type=Path, default=None, help="Warm-start monolithic CP-SAT from a Blueprint YAML.")
+    p.add_argument("--verify-blueprint", type=Path, default=None, help="Lock monolithic CP-SAT to a Blueprint YAML to verify feasibility.")
     p.add_argument("--kuberina", type=Path, default=None, help="Verify output with bin/kuberina check.")
     p.add_argument("--metrics-out", type=Path, default=None)
 
