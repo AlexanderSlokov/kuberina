@@ -85,7 +85,19 @@ bench-build:
 
 bench-test:
 	go test ./bench/alibaba/...
-	cd bench && uv run --with pyyaml --with pytest pytest -q --doctest-modules gen_irina_testdata.py ir_workloads.py alibaba tests
+	cd bench && uv run --with pyyaml --with ortools --with pytest pytest -q --doctest-modules gen_irina_testdata.py ir_workloads.py alibaba cpsat tests
+
+bench-cpsat-smoke: cli-build
+	cd bench && uv run --with pyyaml --with ortools python -m cpsat.cli solve \
+		--infra ../engine/testdata/homelab_infra.yaml \
+		--workloads ../engine/testdata/homelab_workloads.yaml \
+		--out /tmp/kuberina-cpsat-homelab-blueprint.yaml \
+		--mode monolithic --time-limit 10 --kuberina ../bin/kuberina
+	cd bench && uv run --with pyyaml --with ortools python -m cpsat.cli solve \
+		--infra ../engine/testdata/gpu_devices_infra.yaml \
+		--workloads ../engine/testdata/gpu_devices_workloads.yaml \
+		--out /tmp/kuberina-cpsat-gpu-blueprint.yaml \
+		--mode monolithic --admission free --time-limit 10 --kuberina ../bin/kuberina
 
 bench-proof:
 	uv run --with pyyaml python bench/mathematical_proof.py
@@ -162,5 +174,5 @@ full-pipeline: cli-build ## Generate testdata -> solve -> check -> prove
 .PHONY: cli-build cli-test cli-lint cli-demo cli-check-irina \
 	engine-build engine-test engine-clippy engine-lint engine-fmt \
 	engine-homelab engine-irina engine-irina-headroom-20 \
-	bench-build bench-test bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
+	bench-build bench-test bench-cpsat-smoke bench-alibaba-fetch bench-alibaba-ir bench-generate-testdata bench-proof bench-proof-headroom-20 \
 	paper-figures paper-test research-homelab research-irina research-generate-testdata full-pipeline test

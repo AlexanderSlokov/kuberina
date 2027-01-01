@@ -1,0 +1,164 @@
+"""Tests for POP + CP-SAT, sub-cluster sampling, and `kuberina check` parity."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from alibaba.yaml_io import write_yaml_document
+from cpsat.blueprint_io import build_blueprint_document, run_kuberina_check, write_blueprint
+from cpsat.ir_parse import load_cluster_instance
+from cpsat.monolithic import SolveConfig, solve_monolithic
+from cpsat.pop_solver import PopConfig, partition_cluster, solve_pop
+from cpsat.subcluster import sample_subcluster
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ENGINE_DATA = REPO_ROOT / "engine" / "testdata"
+
+
+def _find_kuberina_bin() -> Path | None:
+    names = ("kuberina.exe", "kuberina") if sys.platform == "win32" else ("kuberina",)
+    for name in names:
+        candidate = REPO_ROOT / "bin" / name
+        if candidate.exists() and not _is_foreign_binary(candidate):
+            return candidate
+    return None
+
+
+def _is_foreign_binary(path: Path) -> bool:
+    if sys.platform != "win32":
+        return False
+    with path.open("rb") as stream:
+        return stream.read(4) == b"\x7fELF"
+
+
+def test_pop_partition_keeps_gang_members_together(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": f"n{i}", "allocatable": {"cpu": 8, "ram": "32Gi", "gpu": 4}, "gpuDevices": 4}
+                for i in range(4)
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "ai": [
+                    {"name": "gang", "replicas": 2, "requests": {"cpu": 2, "ram": "8Gi", "gpu": 1}},
+                    {"name": "half", "replicas": 12, "requests": {"cpu": 1, "ram": "2Gi", "gpu": 1}, "gpuMilli": 500},
+                ]
+            },
+            "groups": [{"name": "g0", "members": ["ai/gang"], "colocate": True}],
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    parts, deferred = partition_cluster(inst, partitions=2, seed=42)
+    assert deferred == []
+    gang_set = set(inst.groups[0].pod_indices)
+    hits = [i for i, (_n, p_ids) in enumerate(parts) if gang_set.issubset(p_ids)]
+    assert len(hits) == 1
+
+
+def test_pop_respects_residual_card_capacities(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": f"n{i}", "allocatable": {"cpu": 16, "ram": "64Gi", "gpu": 2}, "gpuDevices": 2}
+                for i in range(2)
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "inf": [
+                    {"name": "s", "replicas": 4, "requests": {"cpu": 1, "ram": "2Gi", "gpu": 1}, "gpuMilli": 600},
+                    {"name": "b", "replicas": 1, "requests": {"cpu": 1, "ram": "2Gi", "gpu": 1}, "gpuMilli": 500},
+                ]
+            }
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_pop(inst, PopConfig(partitions=2, time_limit_s=5.0, num_workers=2, admission="free"))
+    assert res.feasible
+    assert res.placed_pods == 4
+    assert res.unplaced_pods == 1
+
+
+def test_sample_subcluster_is_deterministic_and_stratified() -> None:
+    infra = {
+        "apiVersion": "kuberina.io/v1",
+        "kind": "Infrastructure",
+        "nodes": [
+            {"name": f"a{i}", "labels": {"gpu-model": "A100"}, "allocatable": {"cpu": 64, "ram": "256Gi", "gpu": 8}, "gpuDevices": 8}
+            for i in range(10)
+        ]
+        + [
+            {"name": f"t{i}", "labels": {"gpu-model": "T4"}, "allocatable": {"cpu": 32, "ram": "128Gi", "gpu": 2}, "gpuDevices": 2}
+            for i in range(10)
+        ],
+    }
+    workloads = {
+        "apiVersion": "kuberina.io/v1",
+        "kind": "Workloads",
+        "namespaces": {
+            "paib": [
+                {"name": f"p{i}", "arrival": i, "requests": {"cpu": 4, "ram": "8Gi", "gpu": 1}, "gpuMilli": 500}
+                for i in range(80)
+            ]
+        },
+    }
+    sub_i1, sub_w1 = sample_subcluster(infra, workloads, num_nodes=6, load_percent=80, seed=7)
+    sub_i2, sub_w2 = sample_subcluster(infra, workloads, num_nodes=6, load_percent=80, seed=7)
+    assert sub_i1 == sub_i2
+    assert sub_w1 == sub_w2
+    models = [n["labels"]["gpu-model"] for n in sub_i1["nodes"]]  # type: ignore[index]
+    assert models.count("A100") == 3
+    assert models.count("T4") == 3
+    decls = sub_w1["namespaces"]["paib"]  # type: ignore[index]
+    assert all("arrival" not in d for d in decls)
+
+
+@pytest.mark.parametrize(
+    ("infra_name", "work_name", "admission", "mode"),
+    [
+        ("homelab_infra.yaml", "homelab_workloads.yaml", None, "monolithic"),
+        ("homelab_infra.yaml", "homelab_workloads.yaml", None, "pop"),
+        ("gpu_devices_infra.yaml", "gpu_devices_workloads.yaml", "free", "monolithic"),
+        ("admission_infra.yaml", "admission_workloads.yaml", "free", "monolithic"),
+        ("admission_infra.yaml", "admission_workloads.yaml", "free", "pop"),
+    ],
+)
+def test_blueprints_pass_kuberina_check(
+    tmp_path: Path, infra_name: str, work_name: str, admission: str | None, mode: str
+) -> None:
+    kuberina_bin = _find_kuberina_bin()
+    if kuberina_bin is None:
+        pytest.skip("bin/kuberina not built")
+    infra = ENGINE_DATA / infra_name
+    work = ENGINE_DATA / work_name
+    inst = load_cluster_instance(infra, work)
+    if mode == "monolithic":
+        res = solve_monolithic(inst, SolveConfig(time_limit_s=10.0, num_workers=2, admission=admission))
+        assignment, feasible = res.assignment, res.outcome.feasible
+    else:
+        pop_res = solve_pop(inst, PopConfig(partitions=2, time_limit_s=10.0, num_workers=2, admission=admission))
+        assignment, feasible = pop_res.assignment, pop_res.feasible
+    bp_path = tmp_path / "blueprint.yaml"
+    write_blueprint(build_blueprint_document(inst, assignment, feasible, admission), bp_path, "test")
+    out = run_kuberina_check(kuberina_bin, infra, work, bp_path, require_all_assigned=admission is None)
+    assert "Check passed: 0 hard constraint violations." in out

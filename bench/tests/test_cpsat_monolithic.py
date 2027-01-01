@@ -1,0 +1,164 @@
+"""Unit tests for the symmetry-broken monolithic OR-Tools CP-SAT solver."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from alibaba.yaml_io import write_yaml_document
+from cpsat.blueprint_io import build_blueprint_document
+from cpsat.ir_parse import load_cluster_instance
+from cpsat.monolithic import SolveConfig, solve_monolithic
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ENGINE_DATA = REPO_ROOT / "engine" / "testdata"
+
+
+def test_gpu_devices_fixture_rejects_unfit_half_gpu_pod() -> None:
+    inst = load_cluster_instance(
+        ENGINE_DATA / "gpu_devices_infra.yaml",
+        ENGINE_DATA / "gpu_devices_workloads.yaml",
+    )
+    strict = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission=None))
+    assert not strict.outcome.feasible
+
+    free = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert free.outcome.optimal
+    assert free.placed_pods == 8
+    assert free.unplaced_pods == 1
+    assert free.placed_gpu == 4.8
+
+
+def test_homelab_fixture_solves_optimally() -> None:
+    inst = load_cluster_instance(
+        ENGINE_DATA / "homelab_infra.yaml",
+        ENGINE_DATA / "homelab_workloads.yaml",
+    )
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=10.0, num_workers=2))
+    assert res.outcome.feasible
+    assert res.placed_pods == 10
+    assert res.unplaced_pods == 0
+    beta = next(i for i, n in enumerate(inst.nodes) if n.name == "thinkcentre-beta")
+    for idx, pod in enumerate(inst.pods):
+        if pod.node_selector.get("usb-dongle") == "true":
+            assert res.assignment[idx] == beta
+
+
+def test_admission_fixture_optimizes_gpu_allocation() -> None:
+    inst = load_cluster_instance(
+        ENGINE_DATA / "admission_infra.yaml",
+        ENGINE_DATA / "admission_workloads.yaml",
+    )
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=10.0, num_workers=2, admission="free"))
+    assert res.outcome.feasible
+    assert res.placed_gpu >= 15.0
+    assert res.placed_gpu <= inst.total_gpu_capacity()
+
+
+def test_gang_colocate_and_all_or_nothing_admission(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": "n0", "labels": {"pool": "a"}, "allocatable": {"cpu": 8, "ram": "32Gi"}},
+                {"name": "n1", "labels": {"pool": "b"}, "allocatable": {"cpu": 8, "ram": "32Gi"}},
+                {"name": "n2", "labels": {"pool": "b"}, "allocatable": {"cpu": 8, "ram": "32Gi"}},
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "ai": [
+                    {"name": "fit", "replicas": 2, "requests": {"cpu": 4, "ram": "8Gi"}},
+                    {"name": "tight", "replicas": 3, "requests": {"cpu": 4, "ram": "8Gi"}},
+                ]
+            },
+            "groups": [
+                {"name": "g-fit", "members": ["ai/fit"], "colocate": True, "nodeSelector": {"pool": "b"}},
+                {"name": "g-tight", "members": ["ai/tight"], "colocate": True},
+            ],
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert res.outcome.optimal
+    fit_nodes = {res.assignment[i] for i, p in enumerate(inst.pods) if p.group_name == "g-fit"}
+    tight_nodes = {res.assignment[i] for i, p in enumerate(inst.pods) if p.group_name == "g-tight" and i in res.assignment}
+    assert len(fit_nodes) == 1
+    assert inst.nodes[next(iter(fit_nodes))].labels["pool"] == "b"
+    assert tight_nodes == set()
+
+
+def test_topology_spread_minimizes_skew_to_zero(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {
+            "nodes": [
+                {"name": "n0", "zone": "az-1", "allocatable": {"cpu": 8, "ram": "16Gi"}},
+                {"name": "n1", "zone": "az-2", "allocatable": {"cpu": 8, "ram": "16Gi"}},
+            ]
+        },
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "web": [
+                    {
+                        "name": "api",
+                        "replicas": 4,
+                        "requests": {"cpu": 1, "ram": "2Gi"},
+                        "topologySpread": {"maxSkew": 0, "topologyKey": "topology.kubernetes.io/zone"},
+                    }
+                ]
+            }
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2))
+    assert res.outcome.optimal
+    counts = [sum(1 for n in res.assignment.values() if n == idx) for idx in (0, 1)]
+    assert counts == [2, 2]
+
+
+def test_pack_memory_by_request_vs_limit(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document({"nodes": [{"name": "n0", "allocatable": {"cpu": 32, "ram": "64Gi"}}]}, infra, "t")
+    write_yaml_document(
+        {
+            "namespaces": {
+                "app": [
+                    {
+                        "name": "w",
+                        "replicas": 16,
+                        "requests": {"cpu": 1, "ram": "4Gi"},
+                        "limits": {"ram": "8Gi"},
+                    }
+                ]
+            }
+        },
+        work,
+        "t",
+    )
+    req_inst = load_cluster_instance(infra, work, pack_memory_by="request")
+    req_res = solve_monolithic(req_inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert req_res.placed_pods == 16
+    bp_req = build_blueprint_document(req_inst, req_res.assignment, req_res.outcome.feasible, "free")
+    assert bp_req["memoryLimits"]["n0"] == {"limits": 128.0, "allocatable": 64.0, "overcommitted": True}  # type: ignore[index]
+
+    lim_inst = load_cluster_instance(infra, work, pack_memory_by="limit")
+    lim_res = solve_monolithic(lim_inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert lim_res.placed_pods == 8
+    bp_lim = build_blueprint_document(lim_inst, lim_res.assignment, lim_res.outcome.feasible, "free")
+    assert bp_lim["metadata"]["packMemoryBy"] == "limit"  # type: ignore[index]
+    assert bp_lim["memoryLimits"]["n0"] == {"limits": 64.0, "allocatable": 64.0, "overcommitted": False}  # type: ignore[index]
