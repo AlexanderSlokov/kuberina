@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from alibaba.yaml_io import write_yaml_document
 from cpsat.blueprint_io import build_blueprint_document, run_kuberina_check, write_blueprint
+from cpsat.compare import CompareRequest, run_comparison
 from cpsat.ir_parse import load_cluster_instance
 from cpsat.monolithic import SolveConfig, solve_monolithic
-from cpsat.pop_solver import PopConfig, partition_cluster, solve_pop
+from cpsat.pop_solver import PopConfig, _derive_pop_status, partition_cluster, solve_pop
 from cpsat.subcluster import sample_subcluster
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,9 +95,41 @@ def test_pop_respects_residual_card_capacities(tmp_path: Path) -> None:
     )
     inst = load_cluster_instance(infra, work)
     res = solve_pop(inst, PopConfig(partitions=2, time_limit_s=5.0, num_workers=2, admission="free"))
+    assert res.status == "FEASIBLE"
     assert res.feasible
     assert res.placed_pods == 4
     assert res.unplaced_pods == 1
+
+
+def test_pop_status_reports_unknown_on_free_timeout() -> None:
+    status, feasible = _derive_pop_status("free", 0, 10, [{"status": "UNKNOWN"}], None)
+    assert status == "UNKNOWN"
+    assert not feasible
+
+
+def test_compare_runs_isolated_cpsat_subprocesses_with_rss(tmp_path: Path) -> None:
+    req = CompareRequest(
+        infra=ENGINE_DATA / "homelab_infra.yaml",
+        workloads=ENGINE_DATA / "homelab_workloads.yaml",
+        out_dir=tmp_path / "cmp",
+        solver=None,
+        kuberina=_find_kuberina_bin(),
+        budgets=(5.0,),
+        threads=2,
+        partitions=2,
+        partition_strategy="random",
+        admission=None,
+        headroom=None,
+        pack_memory_by="request",
+        modes=("cpsat_monolithic", "cpsat_pop"),
+        seed=42,
+    )
+    payload = run_comparison(req)
+    rows = payload["rows"]
+    assert len(rows) == 2  # type: ignore[arg-type]
+    for row in rows:  # type: ignore[attr-defined]
+        assert row["placed_pods"] == 10
+        assert row["peak_rss_mb"] > 0.0
 
 
 def test_sample_subcluster_is_deterministic_and_stratified() -> None:

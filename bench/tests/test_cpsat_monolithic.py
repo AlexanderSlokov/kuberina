@@ -162,3 +162,55 @@ def test_pack_memory_by_request_vs_limit(tmp_path: Path) -> None:
     bp_lim = build_blueprint_document(lim_inst, lim_res.assignment, lim_res.outcome.feasible, "free")
     assert bp_lim["metadata"]["packMemoryBy"] == "limit"  # type: ignore[index]
     assert bp_lim["memoryLimits"]["n0"] == {"limits": 64.0, "allocatable": 64.0, "overcommitted": False}  # type: ignore[index]
+
+
+def test_whole_gpu_only_skips_device_variables(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {"nodes": [{"name": "n0", "allocatable": {"cpu": 64, "ram": "256Gi", "gpu": 8}, "gpuDevices": 8}]},
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {"namespaces": {"ai": [{"name": "w", "replicas": 8, "requests": {"cpu": 2, "ram": "4Gi", "gpu": 1}}]}},
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    res = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert res.outcome.optimal
+    assert res.placed_pods == 8
+    assert res.card_loads[0] == [1000] * 8
+    # Only x, placed, active variables (no 64 dev_* or 8 cl_* vars).
+    assert res.num_vars == 17
+
+
+def test_mixed_whole_and_fractional_cards_stay_separate(tmp_path: Path) -> None:
+    infra = tmp_path / "infra.yaml"
+    work = tmp_path / "work.yaml"
+    write_yaml_document(
+        {"nodes": [{"name": "n0", "allocatable": {"cpu": 32, "ram": "128Gi", "gpu": 2}, "gpuDevices": 2}]},
+        infra,
+        "t",
+    )
+    write_yaml_document(
+        {
+            "namespaces": {
+                "ai": [
+                    {"name": "whole", "replicas": 1, "requests": {"cpu": 2, "ram": "4Gi", "gpu": 1}},
+                    {"name": "f600", "replicas": 2, "requests": {"cpu": 1, "ram": "2Gi", "gpu": 1}, "gpuMilli": 600},
+                ]
+            }
+        },
+        work,
+        "t",
+    )
+    inst = load_cluster_instance(infra, work)
+    strict = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission=None))
+    assert not strict.outcome.feasible
+
+    free = solve_monolithic(inst, SolveConfig(time_limit_s=5.0, num_workers=2, admission="free"))
+    assert free.outcome.optimal
+    assert free.placed_gpu == 1.6
+    assert free.card_loads[0] in ([600, 1000], [1000, 600])

@@ -48,6 +48,7 @@ class PopResult:
     active_nodes: int
     placed_gpu: float
     total_gpu_capacity: float
+    status: str
     feasible: bool
 
 
@@ -279,6 +280,28 @@ def _summarize_subresult(res: MonolithicResult, label: str) -> dict[str, object]
     }
 
 
+def _derive_pop_status(
+    admission: str | None,
+    placed_count: int,
+    unplaced_count: int,
+    sub_outcomes: list[dict[str, object]],
+    residual_summary: dict[str, object] | None,
+) -> tuple[str, bool]:
+    all_summaries = [*sub_outcomes, *([residual_summary] if residual_summary is not None else [])]
+    statuses = [str(s["status"]) for s in all_summaries]
+    if admission == "free":
+        if placed_count > 0 or (statuses and all(st in ("OPTIMAL", "FEASIBLE") for st in statuses)):
+            return "FEASIBLE", True
+        if any(st == "UNKNOWN" for st in statuses):
+            return "UNKNOWN", False
+        return "INFEASIBLE", False
+    if unplaced_count == 0 and (residual_summary is None or bool(residual_summary["feasible"])):
+        return "FEASIBLE", True
+    if any(st == "INFEASIBLE" for st in statuses):
+        return "INFEASIBLE", False
+    return "UNKNOWN", False
+
+
 def _build_pop_result(
     instance: ClusterInstance,
     assignment: dict[int, int],
@@ -288,13 +311,14 @@ def _build_pop_result(
     admission: str | None,
 ) -> PopResult:
     unplaced_count = len(instance.pods) - len(assignment)
-    feasible = True if admission == "free" else unplaced_count == 0
-    if residual_summary is not None and not bool(residual_summary["feasible"]):
-        feasible = False
+    sub_outcomes = [_summarize_subresult(r, f"part-{i}") for i, r in enumerate(sub_results)]
+    status, feasible = _derive_pop_status(
+        admission, len(assignment), unplaced_count, sub_outcomes, residual_summary
+    )
     placed_gpu = round(sum(instance.pods[p].requests.gpu for p in assignment), 4)
     return PopResult(
         assignment=assignment,
-        subproblem_outcomes=[_summarize_subresult(r, f"part-{i}") for i, r in enumerate(sub_results)],
+        subproblem_outcomes=sub_outcomes,
         residual_outcome=residual_summary,
         wall_seconds=wall_seconds,
         peak_rss_mb=process_peak_rss_mb(),
@@ -303,5 +327,6 @@ def _build_pop_result(
         active_nodes=len(set(assignment.values())),
         placed_gpu=placed_gpu,
         total_gpu_capacity=instance.total_gpu_capacity(),
+        status=status,
         feasible=feasible,
     )

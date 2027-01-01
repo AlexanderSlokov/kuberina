@@ -85,7 +85,7 @@ def solve_monolithic(
     if forced_infeasible:
         return _infeasible_result(instance, build_s, state.port.num_vars, state.port.num_constraints)
     outcome, value_of = state.port.solve(config.time_limit_s, config.num_workers, config.random_seed)
-    return _extract_result(instance, state, outcome, value_of, build_s, target_pods)
+    return _extract_result(instance, state, outcome, value_of, build_s, target_pods, card_capacities)
 
 
 def _validate_admission(admission: str | None) -> None:
@@ -320,9 +320,29 @@ def _add_multi_card_symmetry_broken(
     gpu_pods: list[int],
     card_caps: list[int],
 ) -> None:
+    whole_pods = [p for p in gpu_pods if instance.pods[p].gpu_milli == MILLI_PER_GPU]
+    frac_pods = [p for p in gpu_pods if instance.pods[p].gpu_milli < MILLI_PER_GPU]
+    full_free = [d for d, cap in enumerate(card_caps) if cap == MILLI_PER_GPU]
+    whole_terms = [instance.pods[p].gpu_devices * state.x_vars[(p, node_idx)] for p in whole_pods]
+    if not frac_pods:
+        if whole_terms:
+            state.port.add(sum(whole_terms) <= len(full_free))
+        return
+    loads = _add_fractional_card_vars(state, instance, node_idx, frac_pods, card_caps)
+    if whole_terms:
+        _link_whole_and_fractional_cards(state, node_idx, full_free, card_caps, loads, whole_terms)
+
+
+def _add_fractional_card_vars(
+    state: _ModelState,
+    instance: ClusterInstance,
+    node_idx: int,
+    frac_pods: list[int],
+    card_caps: list[int],
+) -> list[VarLike]:
     num_cards = len(card_caps)
     card_terms: list[list[object]] = [[] for _ in range(num_cards)]
-    for p in gpu_pods:
+    for p in frac_pods:
         pod = instance.pods[p]
         if pod.gpu_devices == num_cards:
             state.full_gpu_terms.setdefault(node_idx, []).append((pod.gpu_milli, state.x_vars[(p, node_idx)]))
@@ -334,7 +354,7 @@ def _add_multi_card_symmetry_broken(
         for d, dv in enumerate(dev_vars):
             state.partial_dev_vars[(p, node_idx, d)] = dv
             card_terms[d].append(pod.gpu_milli * dv)
-    _constrain_card_loads(state, node_idx, card_caps, card_terms)
+    return _constrain_card_loads(state, node_idx, card_caps, card_terms)
 
 
 def _constrain_card_loads(
@@ -342,7 +362,7 @@ def _constrain_card_loads(
     node_idx: int,
     card_caps: list[int],
     card_terms: list[list[object]],
-) -> None:
+) -> list[VarLike]:
     loads: list[VarLike] = []
     for d, cap in enumerate(card_caps):
         load_var = state.port.new_int_var(0, cap, f"cl_{node_idx}_{d}")
@@ -353,6 +373,25 @@ def _constrain_card_loads(
     for d in range(len(card_caps) - 1):
         if card_caps[d] == card_caps[d + 1]:
             state.port.add(loads[d] >= loads[d + 1])
+    return loads
+
+
+def _link_whole_and_fractional_cards(
+    state: _ModelState,
+    node_idx: int,
+    full_free: list[int],
+    card_caps: list[int],
+    loads: list[VarLike],
+    whole_terms: list[object],
+) -> None:
+    has_frac: list[VarLike] = []
+    for pos, d in enumerate(full_free):
+        flag = state.port.new_bool_var(f"hf_{node_idx}_{d}")
+        state.port.add(loads[d] <= MILLI_PER_GPU * flag)
+        if pos > 0 and full_free[pos - 1] == d - 1 and card_caps[d - 1] == card_caps[d]:
+            state.port.add(has_frac[-1] >= flag)
+        has_frac.append(flag)
+    state.port.add(sum(whole_terms) + sum(has_frac) <= len(full_free))  # type: ignore[arg-type]
 
 
 def _extract_result(
@@ -362,12 +401,13 @@ def _extract_result(
     value_of: Callable[[VarLike], int],
     build_seconds: float,
     target_pods: tuple[int, ...],
+    card_capacities: Mapping[int, list[int]] | None,
 ) -> MonolithicResult:
     assignment: dict[int, int] = {}
     card_loads: dict[int, list[int]] = {}
     if outcome.feasible:
         assignment = {p: n for (p, n), var in state.x_vars.items() if value_of(var) == 1}
-        card_loads = _extract_card_loads(instance, state, assignment, value_of)
+        card_loads = _extract_card_loads(instance, state, assignment, value_of, card_capacities, state.node_pods)
     placed_gpu = round(sum(instance.pods[p].requests.gpu for p in assignment), 4)
     active_count = len(set(assignment.values()))
     return MonolithicResult(
@@ -390,18 +430,48 @@ def _extract_card_loads(
     state: _ModelState,
     assignment: Mapping[int, int],
     value_of: Callable[[VarLike], int],
+    card_capacities: Mapping[int, list[int]] | None,
+    target_nodes: Mapping[int, list[int]],
 ) -> dict[int, list[int]]:
     loads: dict[int, list[int]] = {}
-    for n, node in enumerate(instance.nodes):
+    for n in target_nodes:
+        node = instance.nodes[n]
         if node.gpu_devices is None:
             continue
-        if (n, 0) in state.card_load_vars:
-            loads[n] = [value_of(state.card_load_vars[(n, d)]) for d in range(node.gpu_devices)]
-            continue
         if node.gpu_devices == 1:
-            used = sum(instance.pods[p].gpu_milli for p, assigned in assignment.items() if assigned == n and instance.pods[p].gpu_devices > 0)
+            used = sum(instance.pods[p].gpu_milli for p, a in assignment.items() if a == n and instance.pods[p].gpu_devices > 0)
             loads[n] = [used]
+            continue
+        orig_caps = list(card_capacities[n]) if card_capacities and n in card_capacities else [MILLI_PER_GPU] * node.gpu_devices
+        node_loads = _fill_whole_card_slots(instance, state, assignment, value_of, n, node.gpu_devices, orig_caps)
+        loads[n] = node_loads
     return loads
+
+
+def _fill_whole_card_slots(
+    instance: ClusterInstance,
+    state: _ModelState,
+    assignment: Mapping[int, int],
+    value_of: Callable[[VarLike], int],
+    node_idx: int,
+    num_cards: int,
+    orig_caps: list[int],
+) -> list[int]:
+    node_loads = (
+        [value_of(state.card_load_vars[(node_idx, d)]) for d in range(num_cards)]
+        if (node_idx, 0) in state.card_load_vars
+        else [0] * num_cards
+    )
+    used_whole = sum(
+        instance.pods[p].gpu_devices
+        for p, a in assignment.items()
+        if a == node_idx and instance.pods[p].gpu_devices > 0 and instance.pods[p].gpu_milli == MILLI_PER_GPU
+    )
+    for d in range(num_cards):
+        if used_whole > 0 and node_loads[d] == 0 and orig_caps[d] == MILLI_PER_GPU:
+            node_loads[d] = MILLI_PER_GPU
+            used_whole -= 1
+    return node_loads
 
 
 def _empty_result(instance: ClusterInstance, _config: SolveConfig) -> MonolithicResult:
