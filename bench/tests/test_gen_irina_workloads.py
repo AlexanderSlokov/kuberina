@@ -4,6 +4,7 @@ from gen_irina_testdata import (
     AFFINITY_CHAINS,
     ANTI_AFFINITY_CROSS,
     SERVICES,
+    generate_infra,
     generate_workloads,
 )
 
@@ -57,3 +58,40 @@ def test_every_target_names_a_declaration_in_the_document():
     for decl in DECLS.values():
         for target in decl.get("affinity", []) + decl.get("antiAffinity", []):
             assert target in DECLS, target
+
+
+def test_documents_carry_ir_v1_headers():
+    infra = generate_infra()
+    assert infra["apiVersion"] == "kuberina.io/v1"
+    assert infra["kind"] == "Infrastructure"
+    assert WORKLOADS["apiVersion"] == "kuberina.io/v1"
+    assert WORKLOADS["kind"] == "Workloads"
+
+
+def test_every_group_member_names_a_valid_declaration():
+    groups = WORKLOADS.get("groups", [])
+    assert len(groups) >= 4
+    for group in groups:
+        assert group["members"], group["name"]
+        for member in group["members"]:
+            assert member in DECLS, f"{group['name']} unknown member {member}"
+
+
+def test_groups_cover_gpu_colocate_and_tight_all_or_nothing_patterns():
+    by_name = {g["name"]: g for g in WORKLOADS["groups"]}
+
+    gpu_gang = by_name["training-gpu-gang"]
+    assert gpu_gang["colocate"] is False
+    assert gpu_gang["nodeSelector"] == {"gpu": "nvidia-a100"}
+    assert gpu_gang["min_members"] == DECLS["ai/training-worker"]["replicas"] == 16
+
+    for medium_name in ("ab-test-gang", "feature-flags-gang"):
+        medium = by_name[medium_name]
+        assert medium["colocate"] is True
+        member_decl = DECLS[medium["members"][0]]
+        assert medium["min_members"] == member_decl["replicas"]
+
+    tight = by_name["tight-all-or-nothing"]
+    assert tight["colocate"] is True
+    assert tight["nodeSelector"] == {"tier": "standard"}
+    assert tight["min_members"] == DECLS["workers/tight-batch-worker"]["replicas"] == 8

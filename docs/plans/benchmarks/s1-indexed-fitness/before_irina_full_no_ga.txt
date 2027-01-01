@@ -1,0 +1,34 @@
+    Finished `release` profile [optimized] target(s) in 1.95s
+     Running `target/release/kuberina-engine --infra testdata/irina_infra.yaml --workloads testdata/irina_workloads.yaml --no-ga --no-color --out /tmp/s1_before_full_noga.yaml`
+Loaded 620 nodes, 4 DaemonSets, 2714 Pods, 0 groups
+Timing: load 0.02 s
+Phase 1 (FFD): seed fitness = 1587653.1260
+Timing: Phase 1 0.01 s
+Phase 2 (GA): skipped (--no-ga)
+Fitness: 1587653.1260 (0.03s)
+
+Kuberina calculated the following placement (4 DaemonSets subtracted from node capacity):
+
+  Top 5 busiest active nodes (mean active CPU 29.7%):
+    + mem-050          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-051          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-052          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-053          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-054          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+
+  Lightest 5 active nodes:
+    + std-160          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-161          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-162          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-163          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-164          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+
+Blueprint: 2714 Pods placed, 540 of 620 nodes used, 80 empty.
+Warnings:  1017 soft affinity rules unmet; topology spread penalty 16.00 (preferences only).
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the blueprint to: /tmp/s1_before_full_noga.yaml
+
+To write manifests pinned to these nodes, run:
+    kuberina render --blueprint "/tmp/s1_before_full_noga.yaml" --out <dir> <manifests>

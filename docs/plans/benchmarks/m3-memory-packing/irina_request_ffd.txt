@@ -1,0 +1,80 @@
+$ ./bin/kuberina solve --no-color --engine engine/target/release/kuberina-engine --infra engine/testdata/irina_infra.yaml --workloads engine/testdata/irina_workloads.yaml --out /tmp/m3_irina/irina_request_ffd.yaml --pack-memory-by request --no-ga
+Loaded 620 nodes, 4 DaemonSets, 2722 Pods, 4 groups
+Timing: load 0.04 s
+Phase 1 (FFD): seed fitness = 1586736.1301
+Timing: Phase 1 0.01 s
+Phase 2 (GA): skipped (--no-ga)
+Fitness: 1586736.1301 (0.05s)
+
+Kuberina calculated the following placement (4 DaemonSets subtracted from node capacity):
+
+  Top 5 busiest active nodes (mean active CPU 29.9%):
+    + mem-050          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-051          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-052          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-053          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+    + mem-054          CPU  29.0/29.8  [ 97%], RAM  21%, 14 Pods
+
+  Lightest 5 active nodes:
+    + std-160          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-161          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-162          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-163          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+    + std-164          CPU   7.0/61.8  [ 11%], RAM  16%, 3 Pods
+
+Blueprint: 2722 Pods placed, 540 of 620 nodes used, 80 empty.
+Warnings:  1011 soft affinity rules unmet; topology spread penalty 15.00 (preferences only).
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the blueprint to: /tmp/m3_irina/irina_request_ffd.yaml
+
+To write manifests pinned to these nodes, run:
+    kuberina render --blueprint "/tmp/m3_irina/irina_request_ffd.yaml" --out <dir> <manifests>
+
+Kuberina checked the blueprint:
+  + 2722 Pods placed on 540 of 620 nodes.
+  Warnings: 1011 soft affinity rules unmet (preferences only).
+  Topology spread: ai/llm-inference (zone) actual skew 2, maxSkew 1
+  Topology spread: ai/embedding-server (rack) actual skew 13, maxSkew 1
+  Topology spread: ai/vision-pipeline (zone) actual skew 0, maxSkew 1
+  Topology spread: ai/recommendation-ml (zone) actual skew 2, maxSkew 1
+  Topology spread: cache/redis-cache (rack) actual skew 0, maxSkew 1
+  Topology spread: commerce/order-service (zone) actual skew 1, maxSkew 1
+  Topology spread: commerce/inventory-service (rack) actual skew 0, maxSkew 1
+  Topology spread: database/postgres-primary (zone) actual skew 0, maxSkew 1
+  Topology spread: fintech/payment-service (rack) actual skew 0, maxSkew 1
+  Topology spread: frontend/web-frontend (rack) actual skew 0, maxSkew 1
+  Topology spread: platform/api-gateway (zone) actual skew 1, maxSkew 1
+  Topology spread: search/elasticsearch (zone) actual skew 0, maxSkew 1
+  Topology spread: security/auth-service (zone) actual skew 2, maxSkew 1
+  Topology spread: security/vault (rack) actual skew 0, maxSkew 1
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+EXIT_CODE: 0
+
+$ ./bin/kuberina check --no-color --infra engine/testdata/irina_infra.yaml --workloads engine/testdata/irina_workloads.yaml --blueprint /tmp/m3_irina/irina_request_ffd.yaml --pack-memory-by request
+Kuberina checked the blueprint:
+  + 2722 Pods placed on 540 of 620 nodes.
+  Warnings: 1011 soft affinity rules unmet (preferences only).
+  Topology spread: ai/llm-inference (zone) actual skew 2, maxSkew 1
+  Topology spread: ai/embedding-server (rack) actual skew 13, maxSkew 1
+  Topology spread: ai/vision-pipeline (zone) actual skew 0, maxSkew 1
+  Topology spread: ai/recommendation-ml (zone) actual skew 2, maxSkew 1
+  Topology spread: cache/redis-cache (rack) actual skew 0, maxSkew 1
+  Topology spread: commerce/order-service (zone) actual skew 1, maxSkew 1
+  Topology spread: commerce/inventory-service (rack) actual skew 0, maxSkew 1
+  Topology spread: database/postgres-primary (zone) actual skew 0, maxSkew 1
+  Topology spread: fintech/payment-service (rack) actual skew 0, maxSkew 1
+  Topology spread: frontend/web-frontend (rack) actual skew 0, maxSkew 1
+  Topology spread: platform/api-gateway (zone) actual skew 1, maxSkew 1
+  Topology spread: search/elasticsearch (zone) actual skew 0, maxSkew 1
+  Topology spread: security/auth-service (zone) actual skew 2, maxSkew 1
+  Topology spread: security/vault (rack) actual skew 0, maxSkew 1
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.
+CHECK_EXIT_CODE: 0

@@ -7,8 +7,9 @@
 //! Complexity: O(k·log(k) + k·m) — from PAPER.md §4.2.
 
 use crate::csp::can_place_pod_on_node;
+use crate::gangs::{colocate_group_index, fallback_group_node, fits_group_raw};
 use crate::gpu_devices::DeviceLedger;
-use crate::model::{Blueprint, FfdWeights, Node, Pod, ResourceVector, placements};
+use crate::model::{Blueprint, FfdWeights, Node, Pod, PodGroup, ResourceVector, placements};
 
 /// Largest capacity present in the cluster, per dimension.
 ///
@@ -72,9 +73,13 @@ fn capacity_share(demand: f64, max_capacity: f64) -> f64 {
 ///     tolerations: vec![], node_selector: Default::default(),
 ///     affinity_targets: vec![],
 ///     anti_affinity_targets: vec![],
+///     affinity_indices: vec![],
+///     anti_affinity_indices: vec![],
+///     targets_resolved: false,
 ///     group_name: String::new(),
 ///     topology_spread: None,
-///     observed: None,
+///     usage: None,
+///     limits_ram: None,
 ///     gpu_share: None,
 ///     arrival: None,
 /// };
@@ -143,9 +148,13 @@ pub fn ffd_order(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Vec<usiz
 ///     tolerations: vec![], node_selector: HashMap::new(),
 ///     affinity_targets: vec![],
 ///     anti_affinity_targets: vec![],
+///     affinity_indices: vec![],
+///     anti_affinity_indices: vec![],
+///     targets_resolved: false,
 ///     group_name: String::new(),
 ///     topology_spread: None,
-///     observed: None,
+///     usage: None,
+///     limits_ram: None,
 ///     gpu_share: None,
 ///     arrival: None,
 /// }];
@@ -161,55 +170,109 @@ pub fn ffd_order(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Vec<usiz
 /// assert_eq!(bp.assignment, vec![0]);
 /// ```
 pub fn ffd_warmstart(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Blueprint {
-    let num_pods = pods.len();
-    let num_nodes = nodes.len();
+    ffd_warmstart_with_groups(pods, nodes, &[], weights)
+}
 
-    let sorted_indices = ffd_order(pods, nodes, weights);
+struct FfdState {
+    assignment: Vec<usize>,
+    residual: Vec<ResourceVector>,
+    devices: DeviceLedger,
+    handled: Vec<bool>,
+}
 
-    let mut assignment = vec![0_usize; num_pods];
-    let mut residual: Vec<ResourceVector> = nodes.iter().map(|n| n.allocatable).collect();
-    let mut devices = DeviceLedger::new(num_nodes);
-
-    for pod_idx in sorted_indices {
-        let mut placed = false;
-        for node_idx in 0..num_nodes {
-            if !can_place_pod_on_node(&pods[pod_idx], &nodes[node_idx]) {
-                continue;
-            }
-            if !residual[node_idx].fits(pods[pod_idx].requests) {
-                continue;
-            }
-            if !devices.admits(&nodes[node_idx], node_idx, &pods[pod_idx]) {
-                continue;
-            }
-
-            assignment[pod_idx] = node_idx;
-            residual[node_idx] = residual[node_idx].subtract(pods[pod_idx].requests);
-            devices.record(node_idx, &pods[pod_idx]);
-            placed = true;
-            break;
-        }
-
-        if !placed {
-            // WHY: pod cannot fit anywhere — fallback to the first node that matches selector/taint.
-            // This prevents adding artificial Selector violations which the GA cannot mutate out of
-            // due to massive capacity penalty spikes.
-            let fallback = (0..num_nodes)
-                .find(|&i| crate::csp::can_place_pod_on_node(&pods[pod_idx], &nodes[i]))
-                .unwrap_or(0);
-
-            assignment[pod_idx] = fallback;
-            residual[fallback] = residual[fallback].subtract(pods[pod_idx].requests);
-            devices.record(fallback, &pods[pod_idx]);
+impl FfdState {
+    fn new(num_pods: usize, nodes: &[Node], num_groups: usize) -> Self {
+        Self {
+            assignment: vec![0_usize; num_pods],
+            residual: nodes.iter().map(|n| n.allocatable).collect(),
+            devices: DeviceLedger::new(nodes.len()),
+            handled: vec![false; num_groups],
         }
     }
 
-    let node_load = compute_node_loads(&assignment, pods, num_nodes);
-    Blueprint {
-        assignment,
-        fitness: 0.0,
-        node_load,
-        scorecard: Default::default(),
+    fn into_blueprint(self, pods: &[Pod], num_nodes: usize) -> Blueprint {
+        let node_load = compute_node_loads(&self.assignment, pods, num_nodes);
+        Blueprint {
+            assignment: self.assignment,
+            fitness: 0.0,
+            node_load,
+            scorecard: Default::default(),
+        }
+    }
+}
+
+/// Generate a feasible initial blueprint using FFD while packing `colocate: true`
+/// groups atomically onto a single eligible node.
+///
+/// ```ignore
+/// let bp = ffd_warmstart_with_groups(&pods, &nodes, &groups, &FfdWeights::default());
+/// ```
+pub fn ffd_warmstart_with_groups(
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    weights: &FfdWeights,
+) -> Blueprint {
+    let sorted_indices = ffd_order(pods, nodes, weights);
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    let mut state = FfdState::new(pods.len(), nodes, groups.len());
+    for pod_idx in sorted_indices {
+        place_ffd_item(pod_idx, &colocate_of, pods, nodes, groups, &mut state);
+    }
+    state.into_blueprint(pods, nodes.len())
+}
+
+fn place_ffd_item(
+    pod_idx: usize,
+    colocate_of: &[Option<usize>],
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    state: &mut FfdState,
+) {
+    let Some(g_idx) = colocate_of[pod_idx] else {
+        place_single_ffd(pod_idx, pods, nodes, state);
+        return;
+    };
+    if state.handled[g_idx] {
+        return;
+    }
+    state.handled[g_idx] = true;
+    place_colocate_ffd(&groups[g_idx].pod_indices, pods, nodes, state);
+}
+
+fn place_single_ffd(pod_idx: usize, pods: &[Pod], nodes: &[Node], state: &mut FfdState) {
+    let fit = (0..nodes.len()).find(|&n| {
+        can_place_pod_on_node(&pods[pod_idx], &nodes[n])
+            && state.residual[n].fits(pods[pod_idx].requests)
+            && state.devices.admits(&nodes[n], n, &pods[pod_idx])
+    });
+    let chosen = fit.unwrap_or_else(|| {
+        (0..nodes.len())
+            .find(|&n| can_place_pod_on_node(&pods[pod_idx], &nodes[n]))
+            .unwrap_or(0)
+    });
+    state.assignment[pod_idx] = chosen;
+    state.residual[chosen] = state.residual[chosen].subtract(pods[pod_idx].requests);
+    state.devices.record(chosen, &pods[pod_idx]);
+}
+
+fn place_colocate_ffd(members: &[usize], pods: &[Pod], nodes: &[Node], state: &mut FfdState) {
+    let fit = (0..nodes.len()).find(|&n| {
+        fits_group_raw(
+            pods,
+            members,
+            &nodes[n],
+            n,
+            state.residual[n],
+            &state.devices,
+        )
+    });
+    let chosen = fit.unwrap_or_else(|| fallback_group_node(pods, members, nodes));
+    for &pod_idx in members {
+        state.assignment[pod_idx] = chosen;
+        state.residual[chosen] = state.residual[chosen].subtract(pods[pod_idx].requests);
+        state.devices.record(chosen, &pods[pod_idx]);
     }
 }
 
@@ -228,9 +291,13 @@ mod tests {
             node_selector: HashMap::new(),
             affinity_targets: vec![],
             anti_affinity_targets: vec![],
+            affinity_indices: vec![],
+            anti_affinity_indices: vec![],
+            targets_resolved: false,
             group_name: String::new(),
             topology_spread: None,
-            observed: None,
+            usage: None,
+            limits_ram: None,
             gpu_share: None,
             arrival: None,
         }

@@ -20,24 +20,45 @@ type htmlReportData struct {
 	SelectorClass      string
 	UnassignedPods     int
 	UnassignedClass    string
+	HasUsage           bool
+	ClusterCPUUsage    string
+	ClusterCPUClass    string
+	ClusterRAMUsage    string
+	ClusterRAMClass    string
 	Cards              []htmlNodeCard
 }
 
 type htmlNodeCard struct {
-	Name        string
-	Tier        string
-	CPUUsed     string
-	CPUCap      string
-	CPUPct      string
-	CPUBarWidth string
-	CPUColor    string
-	RAMUsed     string
-	RAMCap      string
-	RAMColor    string
-	GPUUsed     string
-	GPUCap      string
-	CardBg      string
-	Pods        []string
+	Name            string
+	Tier            string
+	CPUUsed         string
+	CPUCap          string
+	CPUPct          string
+	CPUBarWidth     string
+	CPUColor        string
+	RAMUsed         string
+	RAMCap          string
+	RAMColor        string
+	GPUUsed         string
+	GPUCap          string
+	CardBg          string
+	Pods            []string
+	HasDivergence   bool
+	ShowNoUsage     bool
+	DivCPUReq       string
+	DivCPUUsage     string
+	DivCPUDelta     string
+	DivCPUColor     string
+	DivCPUBarWidth  string
+	DivRAMReq       string
+	DivRAMUsage     string
+	DivRAMDelta     string
+	DivRAMColor     string
+	DivRAMBarWidth  string
+	HasPeakRAM      bool
+	DivPeakRAM      string
+	HasExceededPods bool
+	DivExceededPods int
 }
 
 // WriteHTML renders an interactive ASD-STE100 node utilization heatmap to path.
@@ -61,12 +82,8 @@ func WriteHTML(path string, r *Report) error {
 }
 
 func buildHTMLData(r *Report) htmlReportData {
-	cards := make([]htmlNodeCard, 0, len(r.Nodes))
-	for _, node := range r.Nodes {
-		cards = append(cards, buildNodeCard(node, r.NodeLoads[node.Name]))
-	}
 	cpuOver := r.CapacityOverflow[ir.DimCPU]
-	return htmlReportData{
+	out := htmlReportData{
 		TotalNodes:         r.TotalNodes,
 		ActiveNodes:        r.ActiveNodes,
 		PlacedPods:         r.PlacedPods,
@@ -76,40 +93,134 @@ func buildHTMLData(r *Report) htmlReportData {
 		SelectorClass:      metricClass(r.SelectorViolations > 0),
 		UnassignedPods:     r.UnassignedPods,
 		UnassignedClass:    metricClass(r.UnassignedPods > 0),
-		Cards:              cards,
+		Cards:              buildNodeCards(r),
 	}
+	applyClusterDivergence(&out, r)
+	return out
+}
+
+func buildNodeCards(r *Report) []htmlNodeCard {
+	cards := make([]htmlNodeCard, 0, len(r.Nodes))
+	for _, node := range r.Nodes {
+		card := buildNodeCard(node, r.NodeLoads[node.Name])
+		applyCardDivergence(&card, r, node.Name)
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+func applyClusterDivergence(out *htmlReportData, r *Report) {
+	if !r.HasUsage {
+		return
+	}
+	c := r.ClusterDivergence
+	out.HasUsage = true
+	out.ClusterCPUUsage = fmt.Sprintf(
+		"%.1f / %.1f (%s)", c.UsageCPU, c.RequestCPU, formatSignedDelta(c.DeltaCPU, c.DeltaCPUPct, ""),
+	)
+	out.ClusterCPUClass = divergenceClass(c.DeltaCPU)
+	out.ClusterRAMUsage = fmt.Sprintf(
+		"%.1f / %.1f GiB (%s)", c.UsageRAM, c.RequestRAM, formatSignedDelta(c.DeltaRAM, c.DeltaRAMPct, " GiB"),
+	)
+	out.ClusterRAMClass = divergenceClass(c.DeltaRAM)
+}
+
+func applyCardDivergence(card *htmlNodeCard, r *Report, nodeName string) {
+	if !r.HasUsage {
+		return
+	}
+	nodeDiv := r.NodeDivergence[nodeName]
+	if !nodeDiv.HasData {
+		card.ShowNoUsage = true
+		return
+	}
+	card.HasDivergence = true
+	card.DivCPUReq = fmt.Sprintf("%.1f", nodeDiv.RequestCPU)
+	card.DivCPUUsage = fmt.Sprintf("%.1f", nodeDiv.UsageCPU)
+	card.DivCPUDelta = formatSignedDelta(nodeDiv.DeltaCPU, nodeDiv.DeltaCPUPct, "")
+	card.DivCPUColor = divergenceColor(nodeDiv.DeltaCPU, nodeDiv.DeltaCPUPct)
+	card.DivCPUBarWidth = divergenceBarWidth(nodeDiv.RequestCPU, nodeDiv.UsageCPU)
+	applyCardRAMDivergence(card, nodeDiv)
+}
+
+func applyCardRAMDivergence(card *htmlNodeCard, nodeDiv NodeDivergence) {
+	card.DivRAMReq = fmt.Sprintf("%.1f", nodeDiv.RequestRAM)
+	card.DivRAMUsage = fmt.Sprintf("%.1f", nodeDiv.UsageRAM)
+	card.DivRAMDelta = formatSignedDelta(nodeDiv.DeltaRAM, nodeDiv.DeltaRAMPct, " GiB")
+	card.DivRAMColor = divergenceColor(nodeDiv.DeltaRAM, nodeDiv.DeltaRAMPct)
+	card.DivRAMBarWidth = divergenceBarWidth(nodeDiv.RequestRAM, nodeDiv.UsageRAM)
+	card.HasPeakRAM = nodeDiv.PeakRAM > 0
+	card.DivPeakRAM = fmt.Sprintf("%.1f", nodeDiv.PeakRAM)
+	card.HasExceededPods = nodeDiv.ExceededPods > 0
+	card.DivExceededPods = nodeDiv.ExceededPods
+}
+
+func formatSignedDelta(delta, deltaPct float64, unit string) string {
+	if math.Abs(delta) < 0.05 {
+		delta = 0
+	}
+	if math.Abs(deltaPct) < 0.5 {
+		deltaPct = 0
+	}
+	return fmt.Sprintf("%+.1f%s, %+.0f%%", delta, unit, deltaPct)
+}
+
+func divergenceClass(delta float64) string {
+	if delta > floatTolerance {
+		return "error-value"
+	}
+	return "success-value"
+}
+
+func divergenceColor(delta, deltaPct float64) string {
+	if delta > floatTolerance {
+		return "#ef4444"
+	}
+	if deltaPct < -50 {
+		return "#f59e0b"
+	}
+	return "#10b981"
+}
+
+func divergenceBarWidth(request, usage float64) string {
+	if request <= 0 && usage > 0 {
+		return "100.0"
+	}
+	if request <= 0 {
+		return "0.0"
+	}
+	pct := math.Min(100, math.Max(0, usage/request*100))
+	return fmt.Sprintf("%.1f", pct)
 }
 
 func buildNodeCard(node EffectiveNode, load *NodeLoad) htmlNodeCard {
-	used := ir.Vector8D{}
+	used, pods, tier := extractNodeLoadDetails(node, load)
+	cpuPct := utilizationPct(used[ir.DimCPU], node.Capacity[ir.DimCPU])
+	ramPct := utilizationPct(used[ir.DimRAM], node.Capacity[ir.DimRAM])
+	cpuColor := pctColor(cpuPct)
+	return htmlNodeCard{
+		Name: node.Name, Tier: tier,
+		CPUUsed: fmt.Sprintf("%.1f", used[ir.DimCPU]), CPUCap: formatCap(node.Capacity[ir.DimCPU], "%.1f"),
+		CPUPct: fmt.Sprintf("%.0f", cpuPct), CPUBarWidth: fmt.Sprintf("%.1f", math.Min(100, cpuPct)),
+		CPUColor: cpuColor, RAMUsed: fmt.Sprintf("%.1f", used[ir.DimRAM]),
+		RAMCap: formatCap(node.Capacity[ir.DimRAM], "%.1f"), RAMColor: pctColor(ramPct),
+		GPUUsed: fmt.Sprintf("%.0f", used[ir.DimGPU]), GPUCap: formatCap(node.Capacity[ir.DimGPU], "%.0f"),
+		CardBg: rgbaTint(cpuColor, cpuPct), Pods: pods,
+	}
+}
+
+func extractNodeLoadDetails(node EffectiveNode, load *NodeLoad) (ir.Vector8D, []string, string) {
+	var used ir.Vector8D
 	var pods []string
 	if load != nil {
 		used = load.Used
 		pods = load.Pods
 	}
-	cpuPct := utilizationPct(used[ir.DimCPU], node.Capacity[ir.DimCPU])
-	ramPct := utilizationPct(used[ir.DimRAM], node.Capacity[ir.DimRAM])
-	cpuColor := pctColor(cpuPct)
 	tier := node.Labels["tier"]
 	if tier == "" {
 		tier = "unlabeled"
 	}
-	return htmlNodeCard{
-		Name:        node.Name,
-		Tier:        tier,
-		CPUUsed:     fmt.Sprintf("%.1f", used[ir.DimCPU]),
-		CPUCap:      formatCap(node.Capacity[ir.DimCPU], "%.1f"),
-		CPUPct:      fmt.Sprintf("%.0f", cpuPct),
-		CPUBarWidth: fmt.Sprintf("%.1f", math.Min(100, cpuPct)),
-		CPUColor:    cpuColor,
-		RAMUsed:     fmt.Sprintf("%.1f", used[ir.DimRAM]),
-		RAMCap:      formatCap(node.Capacity[ir.DimRAM], "%.1f"),
-		RAMColor:    pctColor(ramPct),
-		GPUUsed:     fmt.Sprintf("%.0f", used[ir.DimGPU]),
-		GPUCap:      formatCap(node.Capacity[ir.DimGPU], "%.0f"),
-		CardBg:      rgbaTint(cpuColor, cpuPct),
-		Pods:        pods,
-	}
+	return used, pods, tier
 }
 
 func utilizationPct(used, capVal float64) float64 {
@@ -181,6 +292,10 @@ h1 { font-weight: 600; margin-bottom: 0.75rem; color: #38bdf8; }
 .row { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px; }
 .pod-list { margin-top: 0.5rem; max-height: 150px; overflow-y: auto; font-size: 0.75rem; color: #94a3b8; background: rgba(0,0,0,0.2); padding: 0.5rem; border-radius: 4px; }
 .pod-item { margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+{{- if .HasUsage}}
+.div-label { font-size: 0.72rem; color: #94a3b8; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+.div-meta { font-size: 0.73rem; color: #cbd5e1; }
+{{- end}}
 </style>
 </head>
 <body>
@@ -192,6 +307,10 @@ h1 { font-weight: 600; margin-bottom: 0.75rem; color: #38bdf8; }
   <div class="stat"><span class="stat-label">CPU Overflow</span><span class="stat-value {{.CPUOverflowClass}}">{{.CPUOverflow}}</span></div>
   <div class="stat"><span class="stat-label">Selector Violations</span><span class="stat-value {{.SelectorClass}}">{{.SelectorViolations}}</span></div>
   <div class="stat"><span class="stat-label">Unassigned Pods</span><span class="stat-value {{.UnassignedClass}}">{{.UnassignedPods}}</span></div>
+{{- if .HasUsage}}
+  <div class="stat"><span class="stat-label">CPU Requests vs Usage</span><span class="stat-value {{.ClusterCPUClass}}">{{.ClusterCPUUsage}}</span></div>
+  <div class="stat"><span class="stat-label">RAM Requests vs Usage</span><span class="stat-value {{.ClusterRAMClass}}">{{.ClusterRAMUsage}}</span></div>
+{{- end}}
 </div>
 <div class="grid">
 {{- range .Cards}}
@@ -200,12 +319,32 @@ h1 { font-weight: 600; margin-bottom: 0.75rem; color: #38bdf8; }
     <span class="node-tier">{{.Tier}}</span>
     <div style="font-size: 0.75rem; margin-top: 6px;">CPU: {{.CPUUsed}} / {{.CPUCap}} ({{.CPUPct}}%)</div>
     <div class="bar-wrap"><div class="bar" style="width: {{.CPUBarWidth}}%; background-color: {{.CPUColor}}"></div></div>
+{{- if .HasDivergence}}
+    <div class="div-label">Requests vs Usage:</div>
+    <div class="div-meta">CPU: {{.DivCPUUsage}} / {{.DivCPUReq}} ({{.DivCPUDelta}})</div>
+    <div class="bar-wrap"><div class="bar" style="width: {{.DivCPUBarWidth}}%; background-color: {{.DivCPUColor}}"></div></div>
+    <div class="div-meta">RAM: {{.DivRAMUsage}} / {{.DivRAMReq}} GiB ({{.DivRAMDelta}})</div>
+    <div class="bar-wrap"><div class="bar" style="width: {{.DivRAMBarWidth}}%; background-color: {{.DivRAMColor}}"></div></div>
+{{- end}}
+{{- if .ShowNoUsage}}
+    <div class="div-meta">Requests vs Usage: no usage data</div>
+{{- end}}
     <div class="tooltip">
       <div class="row"><span>Node</span><span>{{.Name}} ({{.Tier}})</span></div>
       <div class="row"><span>CPU</span><span style="color: {{.CPUColor}}">{{.CPUUsed}} / {{.CPUCap}}</span></div>
       <div class="row"><span>RAM</span><span style="color: {{.RAMColor}}">{{.RAMUsed}} / {{.RAMCap}} GiB</span></div>
       <div class="row"><span>GPU</span><span>{{.GPUUsed}} / {{.GPUCap}}</span></div>
       <div class="row"><span>Pods</span><span>{{len .Pods}}</span></div>
+{{- if .HasDivergence}}
+      <div class="row"><span>CPU Requests vs Usage</span><span style="color: {{.DivCPUColor}}">{{.DivCPUUsage}} / {{.DivCPUReq}} ({{.DivCPUDelta}})</span></div>
+      <div class="row"><span>RAM Requests vs Usage</span><span style="color: {{.DivRAMColor}}">{{.DivRAMUsage}} / {{.DivRAMReq}} GiB ({{.DivRAMDelta}})</span></div>
+{{- if .HasPeakRAM}}
+      <div class="row"><span>Peak RAM</span><span>{{.DivPeakRAM}} GiB</span></div>
+{{- end}}
+{{- if .HasExceededPods}}
+      <div class="row"><span>Pods Above Request</span><span class="error-value">{{.DivExceededPods}}</span></div>
+{{- end}}
+{{- end}}
       <div class="pod-list">
         {{- if .Pods}}{{range .Pods}}<div class="pod-item">&bull; {{.}}</div>{{end}}{{else}}<i>Empty</i>{{end}}
       </div>

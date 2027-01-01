@@ -16,7 +16,11 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use crate::model::{Blueprint, FfdWeights, GpuShare, Node, Pod, UNPLACED, placements};
+use crate::gangs::{
+    colocate_group_index, first_fit_group_packing, place_group_packing, pod_group_index,
+    rollback_infeasible_groups,
+};
+use crate::model::{Blueprint, FfdWeights, GpuShare, Node, Pod, PodGroup, UNPLACED, placements};
 use crate::packing::Packing;
 use crate::phase1_ffd::ffd_order;
 
@@ -177,16 +181,72 @@ fn shape_of(pod: &Pod) -> Shape {
 /// let seed = ffd_with_admission(&pods, &nodes, &FfdWeights::default());
 /// ```
 pub fn ffd_with_admission(pods: &[Pod], nodes: &[Node], weights: &FfdWeights) -> Blueprint {
+    ffd_with_admission_with_groups(pods, nodes, &[], weights)
+}
+
+/// FFD under free admission, packing `colocate: true` groups atomically and rolling
+/// back any group that fails `min_members` or `colocate`.
+///
+/// ```ignore
+/// let seed = ffd_with_admission_with_groups(&pods, &nodes, &groups, &FfdWeights::default());
+/// ```
+pub fn ffd_with_admission_with_groups(
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    weights: &FfdWeights,
+) -> Blueprint {
     if nodes.iter().any(|n| n.gpu_devices.is_some()) {
-        return crate::device_bfd::overload_device_seed(pods, nodes);
+        return crate::device_bfd::overload_device_seed_with_groups(pods, nodes, groups);
     }
+    let order = ffd_order(pods, nodes, weights);
     let mut packing = Packing::new(pods, nodes);
-    for pod_idx in ffd_order(pods, nodes, weights) {
+    pack_admission_order(&mut packing, &order, groups);
+    if rollback_infeasible_groups(&mut packing, groups) {
+        refill_non_group_pods(&mut packing, &order, groups);
+    }
+    packing.into_blueprint()
+}
+
+fn pack_admission_order(packing: &mut Packing, order: &[usize], groups: &[PodGroup]) {
+    let colocate_of = colocate_group_index(packing.pods().len(), groups);
+    let mut handled = vec![false; groups.len()];
+    for &pod_idx in order {
+        if let Some(g_idx) = colocate_of[pod_idx] {
+            place_colocate_admission(packing, &mut handled, g_idx, &groups[g_idx].pod_indices);
+            continue;
+        }
         if let Some(node_idx) = packing.first_fit_node(pod_idx) {
             packing.place(pod_idx, node_idx);
         }
     }
-    packing.into_blueprint()
+}
+
+fn place_colocate_admission(
+    packing: &mut Packing,
+    handled: &mut [bool],
+    g_idx: usize,
+    members: &[usize],
+) {
+    if handled[g_idx] {
+        return;
+    }
+    handled[g_idx] = true;
+    if let Some(node_idx) = first_fit_group_packing(packing, members) {
+        place_group_packing(packing, members, node_idx);
+    }
+}
+
+fn refill_non_group_pods(packing: &mut Packing, order: &[usize], groups: &[PodGroup]) {
+    let group_of = pod_group_index(packing.pods().len(), groups);
+    for &pod_idx in order {
+        if group_of[pod_idx].is_some() || packing.node_of(pod_idx) != UNPLACED {
+            continue;
+        }
+        if let Some(node_idx) = packing.first_fit_node(pod_idx) {
+            packing.place(pod_idx, node_idx);
+        }
+    }
 }
 
 /// The first breach of the in-order rule: an unplaced Pod that could take the place of a

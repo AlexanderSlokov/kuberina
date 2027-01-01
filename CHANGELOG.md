@@ -8,6 +8,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Per-node memory `requests`-vs-`usage` divergence in `kuberina check --html` (`K-1`,
+  `cli/internal/check/divergence.go`, `cli/internal/check/html.go`).** Added a per-node
+  `requests`-vs-`usage` divergence display alongside the utilization heatmap in
+  `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
+  [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). When no workload declares
+  `usage`, all HTML and console outputs remain byte-for-byte identical.
+- **Memory packing forwarding and independent verification in `kuberina` (`M-3`,
+  `cli/internal/ir/`, `cli/internal/solve/`, `cli/internal/check/memory.go`,
+  `cli/cmd/kuberina/`, `README.md`, `docs/references/ir-v1.md` §4,
+  `docs/references/sessions/2027-01-01-m3-memory-packing.md`).** Forwarded
+  `--pack-memory-by` in `kuberina solve`, added `--pack-memory-by` and independent
+  per-Pod memory packing and per-node `memoryLimits` verification in `kuberina check`,
+  updated `--headroom` help text and documentation, and recorded 16-Pod fixture and MSC
+  Irina checks (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)).
+- **Pod group enforcement, verification, and MSC Irina gangs (`B-2`,
+  `engine/src/gangs.rs`, `engine/src/gang_packing.rs`, `engine/src/gang_ga.rs`,
+  `cli/internal/check/gangs.go`, `bench/gen_irina_testdata.py`,
+  `docs/references/sessions/2027-01-01-b2-irina-gangs.md`).** Added Pod group
+  `min_members`, `colocate`, and `group.nodeSelector` enforcement in `kuberina-engine` and
+  independent verification in `kuberina check`, added 4 Pod groups (`2,722` Pods total) to
+  the MSC Irina benchmark dataset, and recorded updated FFD and GA baselines with zero
+  hard constraint violations ([#9](https://github.com/AlexanderSlokov/kuberina/issues/9)).
+- **Indexed and delta fitness evaluation in `kuberina-engine` (`S-1`,
+  `engine/src/fitness_index.rs`, `engine/src/fitness_delta.rs`,
+  `docs/references/sessions/2027-01-01-s1-indexed-fitness.md`).** Resolved affinity and
+  anti-affinity targets to integer Pod indices at load time and pre-indexed topology
+  spread groups in `O(|N| + |P|)`. On pre-`B-2` MSC Irina, `compute_fitness` dropped from
+  `6.329 ms/call` to `0.173 ms/call` and Phase 2 GA time dropped from `1,277.02 s` to
+  `46.15 s` (full) and from `1,253.50 s` to `50.84 s` (`--headroom 20`) with exact
+  fitness parity.
+- **Standard Kubernetes `topologyKey` scoring and skew reporting (`K-2`,
+  `docs/references/ir-v1.md` §3.1.2, `engine/src/spread.rs`, `cli/internal/check/spread.go`).**
+  Added support for `topology.kubernetes.io/zone`, `topology.kubernetes.io/rack`,
+  `kuberina.io/rack`, `kubernetes.io/hostname`, and arbitrary node labels in both
+  `kuberina-engine` and `kuberina check`, and rejected empty `topologyKey` values at load
+  time.
+- **Memory packing modes and per-node memory-limit reporting in `kuberina-engine` (`M-2`,
+  `engine/src/memory_pack.rs`, `engine/src/blueprint_yaml.rs`).** Added
+  `--pack-memory-by request | usage-p99 | usage-peak | limit`, per-node `memoryLimits`
+  sums and `overcommitted` flags in `blueprint.yaml`, overcommit warnings in console
+  output, and updated `--headroom --help` text stating that `--headroom` reserves
+  capacity for growth and does not prevent OOM kills.
+- **Optional `limits.ram` in Kuberina IR v1 and `kuberina convert` (`M-1`,
+  `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/convert/`).** Added
+  `limits.ram` on workload declarations, summed non-init container `resources.limits.memory`
+  values in `kuberina convert`, and preserved explicit `limits: { ram: 0 }` on round-trip.
 - **Accepted [ADR-0004](docs/explanation/adr/0004-offline-cp-sat-baselines-and-btrplace-contingency.md)
   for `v0.6.0` offline `OR-Tools CP-SAT` baselines and `v0.7.0` `BtrPlace` contingency**
   (`ROADMAP.md`, `BACKLOG.md`). Scheduled symmetry-broken monolithic `CP-SAT` (sub-cluster
@@ -16,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transition-planning paper and IEEE peer-review novelty contingency.
 
 ### Changed
+- **Renamed `observed` to `usage` outright in Kuberina IR v1, `cli/internal/ir/`, and
+  `kuberina-engine` (`M-1`, `M-2`, `docs/references/ir-v1.md`, `cli/internal/ir/`,
+  `engine/src/parser.rs`).** Removed the `observed` field name with no alias so
+  unknown-field checks reject `observed` and name it.
 - **Resequenced post-`v0.6.0` milestones in [`ROADMAP.md`](ROADMAP.md) and
   [RFC-0001](docs/explanation/rfc/0001-search-engines-and-transition-plans.md).** Moved
   safe workload transition planning (`Blueprint A` → `Blueprint B`) to `v0.7.0` so all

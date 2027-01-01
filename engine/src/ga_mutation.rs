@@ -12,7 +12,10 @@ use rand::rngs::StdRng;
 use rand::seq::IndexedRandom;
 
 use crate::admission_swap::trade_random_gpu_pod;
-use crate::model::{Blueprint, Node, Pod, UNPLACED};
+use crate::gangs::{
+    move_group_to_fitting_node, mutate_group_admission, pod_group_index, trade_non_group_pod,
+};
+use crate::model::{Blueprint, Node, Pod, PodGroup, UNPLACED};
 use crate::packing::Packing;
 
 /// Share of selected placed genes that free admission unplaces (X-4).
@@ -50,23 +53,56 @@ pub fn mutate_within_capacity(
     rate: f64,
     rng: &mut StdRng,
 ) {
+    mutate_within_capacity_with_groups(free_admission, blueprint, pods, nodes, &[], rate, rng);
+}
+
+/// Mutate `blueprint` for the run's admission mode while keeping `colocate: true` and
+/// `min_members` Pod groups intact.
+///
+/// ```ignore
+/// mutate_within_capacity_with_groups(config.free_admission, &mut child, &pods, &nodes, &groups, rate, &mut rng);
+/// ```
+pub fn mutate_within_capacity_with_groups(
+    free_admission: bool,
+    blueprint: &mut Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    rate: f64,
+    rng: &mut StdRng,
+) {
     let mut packing = Packing::from_assignment(pods, nodes, &blueprint.assignment);
+    let group_of = pod_group_index(pods.len(), groups);
     if free_admission {
-        place_or_unplace_selected(&mut packing, rate, rng);
+        place_or_unplace_selected(&mut packing, &group_of, groups, rate, rng);
     }
-    relocate_selected(&mut packing, rate, rng);
+    relocate_selected(&mut packing, &group_of, groups, rate, rng);
     // WHY last: relocation would scatter the refilled node before scoring.
     if free_admission && rng.random_bool(TRADE_SHARE) {
-        trade_random_gpu_pod(&mut packing, rng);
+        if groups.is_empty() {
+            trade_random_gpu_pod(&mut packing, rng);
+        } else {
+            trade_non_group_pod(&mut packing, groups, rng);
+        }
     }
     blueprint.assignment = packing.into_assignment();
 }
 
 /// Free admission's genes: place a selected unplaced Pod where it fits, and unplace a
 /// share of selected placed Pods.
-fn place_or_unplace_selected(packing: &mut Packing, rate: f64, rng: &mut StdRng) {
-    for pod_idx in 0..packing.pods().len() {
+fn place_or_unplace_selected(
+    packing: &mut Packing,
+    group_of: &[Option<usize>],
+    groups: &[PodGroup],
+    rate: f64,
+    rng: &mut StdRng,
+) {
+    for (pod_idx, &group_entry) in group_of.iter().enumerate() {
         if rng.random::<f64>() > rate {
+            continue;
+        }
+        if let Some(g_idx) = group_entry {
+            mutate_group_admission(packing, pod_idx, &groups[g_idx], UNPLACE_SHARE, rng);
             continue;
         }
         if packing.node_of(pod_idx) == UNPLACED {
@@ -78,15 +114,30 @@ fn place_or_unplace_selected(packing: &mut Packing, rate: f64, rng: &mut StdRng)
 }
 
 /// Move or swap each selected placed Pod, half of them each way.
-fn relocate_selected(packing: &mut Packing, rate: f64, rng: &mut StdRng) {
+fn relocate_selected(
+    packing: &mut Packing,
+    group_of: &[Option<usize>],
+    groups: &[PodGroup],
+    rate: f64,
+    rng: &mut StdRng,
+) {
     let num_pods = packing.pods().len();
     for pod_idx in 0..num_pods {
         if rng.random::<f64>() > rate || packing.node_of(pod_idx) == UNPLACED {
             continue;
         }
+        if let Some(g_idx) = group_of[pod_idx]
+            && groups[g_idx].colocate
+        {
+            move_group_to_fitting_node(packing, &groups[g_idx].pod_indices, rng);
+            continue;
+        }
         if rng.random_bool(0.5) {
             let other = rng.random_range(0..num_pods);
-            swap_if_both_fit(packing, pod_idx, other);
+            let other_colocate = group_of[other].is_some_and(|g| groups[g].colocate);
+            if !other_colocate {
+                swap_if_both_fit(packing, pod_idx, other);
+            }
         } else {
             move_to_fitting_node(packing, pod_idx, rng);
         }

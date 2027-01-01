@@ -4,6 +4,7 @@ use crate::terminal_style::Palette;
 use crate::verdict::{Verdict, overflowing_dimensions};
 use kuberina_engine::admission::gpu_allocation;
 use kuberina_engine::blueprint_yaml::{BlueprintVerdict, render_blueprint_yaml};
+use kuberina_engine::memory_pack::compute_memory_limits;
 use kuberina_engine::model::{Blueprint, Node, Pod, ResourceVector, UNPLACED, placements};
 
 const DIVIDER: &str =
@@ -97,10 +98,10 @@ fn print_small_cluster(
 fn format_node_usage(node: &Node, load: &ResourceVector) -> String {
     let cap = &node.allocatable;
     let cpu_pct = ratio_pct(load.cpu, cap.cpu);
-    let ram_pct = ratio_pct(load.ram, cap.ram);
+    let ram_text = format_ram_usage(load.ram, cap.ram);
     let base = format!(
-        "CPU {:.2}/{:.2} [{cpu_pct:.0}%], RAM {:.2}/{:.2} GiB [{ram_pct:.0}%]",
-        load.cpu, cap.cpu, load.ram, cap.ram
+        "CPU {:.2}/{:.2} [{cpu_pct:.0}%], {ram_text}",
+        load.cpu, cap.cpu
     );
     if cap.gpu > 0.0 && cap.gpu < f64::MAX {
         return format!(
@@ -110,6 +111,14 @@ fn format_node_usage(node: &Node, load: &ResourceVector) -> String {
         );
     }
     base
+}
+
+fn format_ram_usage(used: f64, capacity: f64) -> String {
+    if capacity < f64::MAX {
+        let ram_pct = ratio_pct(used, capacity);
+        return format!("RAM {used:.2}/{capacity:.2} GiB [{ram_pct:.0}%]");
+    }
+    format!("RAM {used:.2} GiB [no limit]")
 }
 
 fn format_gpu(val: f64) -> String {
@@ -304,6 +313,26 @@ fn print_optional_notes(ctx: &ReportContext<'_>) {
             s.dim("(preference only)")
         );
     }
+    print_memory_limit_warning(ctx);
+}
+
+fn print_memory_limit_warning(ctx: &ReportContext<'_>) {
+    if !ctx.pods.iter().any(|p| p.limits_ram.is_some()) {
+        return;
+    }
+    let overcommitted = compute_memory_limits(ctx.best, ctx.pods, ctx.nodes)
+        .into_iter()
+        .filter(|entry| entry.overcommitted)
+        .count();
+    if overcommitted == 0 {
+        return;
+    }
+    let s = &ctx.style;
+    println!(
+        "{}  {overcommitted} active {} overcommitted on memory limits (sum of limits.ram exceeds allocatable.ram).",
+        s.yellow("Warnings:"),
+        noun(overcommitted, "node", "nodes")
+    );
 }
 
 fn print_feasible_footer(out_path: &str, unplaced: usize, s: &Palette) {
@@ -347,6 +376,7 @@ fn print_reserve_outcome(ctx: &ReportContext<'_>, headroom: f64, over: &Resource
             s.bold(dim)
         );
     }
+    print_memory_limit_warning(ctx);
     println!("\n{}\n", s.dim(DIVIDER));
     println!("Saved the blueprint to: {}\n", s.cyan(ctx.out_path));
     println!(
@@ -385,7 +415,7 @@ fn print_infeasible_outcome(
     }
     if gang_penalty > 1e-9 {
         println!(
-            "  {bang} {}: one or more Pod groups could not meet min_members",
+            "  {bang} {}: one or more Pod groups did not meet min_members or colocate rules",
             s.bold("groups")
         );
     }

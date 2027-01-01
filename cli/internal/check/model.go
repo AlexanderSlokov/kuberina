@@ -11,23 +11,44 @@ const floatTolerance = 1e-9
 // EffectiveNode holds one node after Phase 0 DaemonSet capacity subtraction.
 type EffectiveNode struct {
 	Name       string
+	Zone       string
+	Rack       string
 	Labels     map[string]string
 	Capacity   ir.Vector8D
 	GPUDevices int
 }
 
+// CheckOptions configures optional constraint verification behavior.
+type CheckOptions struct {
+	PackMemoryBy string
+}
+
 // UnrolledPod holds one replica of a workload declaration with resolved targets.
 type UnrolledPod struct {
-	Identity     string
-	Declaration  string
-	Requests     ir.Vector8D
-	GPUDevices   int
-	GPUMilli     int
-	HasGPUMilli  bool
-	Arrival      *int
-	NodeSelector map[string]string
-	Affinity     [][]string
-	AntiAffinity []string
+	Identity       string
+	Declaration    string
+	Requests       ir.Vector8D
+	LimitsRAM      float64
+	HasLimitsRAM   bool
+	Usage          *ir.Usage
+	GPUDevices     int
+	GPUMilli       int
+	HasGPUMilli    bool
+	Arrival        *int
+	NodeSelector   map[string]string
+	Affinity       [][]string
+	AntiAffinity   []string
+	TopologySpread *ir.TopologySpread
+	Gang           string
+}
+
+// TopologySpreadGroup holds the evaluated skew and soft penalty for one spread group.
+type TopologySpreadGroup struct {
+	Declaration string
+	TopologyKey string
+	ActualSkew  int
+	MaxSkew     int
+	Penalty     int
 }
 
 // NodeLoad records the total resource consumption and Pods assigned to one node.
@@ -53,13 +74,22 @@ type Report struct {
 	GPUDeviceViolations []string
 	UnassignedPods      int
 	AffinityViolations  int
+	TopologySpreads     []TopologySpreadGroup
 	PlacementProblems   []string
+	GangViolations      []string
 	AdmissionMode       string
+	PackMemoryBy        string
+	MemoryLimits        map[string]ir.NodeMemoryLimits
+	OvercommittedNodes  []string
+	MemoryWarnings      []string
 	GPUPlaced           float64
 	GPUCapacity         float64
 	InOrderViolations   []InOrderViolation
 	Nodes               []EffectiveNode
 	NodeLoads           map[string]*NodeLoad
+	HasUsage            bool
+	ClusterDivergence   ClusterDivergence
+	NodeDivergence      map[string]NodeDivergence
 }
 
 // HasHardViolations reports whether any hard constraint or admission rule failed.
@@ -71,7 +101,7 @@ func (r *Report) HasHardViolations() bool {
 	if r.SelectorViolations > 0 || r.UnassignedPods > 0 {
 		return true
 	}
-	if len(r.GPUDeviceViolations) > 0 || len(r.PlacementProblems) > 0 || len(r.InOrderViolations) > 0 {
+	if len(r.GPUDeviceViolations) > 0 || len(r.PlacementProblems) > 0 || len(r.InOrderViolations) > 0 || len(r.GangViolations) > 0 {
 		return true
 	}
 	for d := ir.Dimension(0); d < ir.DimCount; d++ {

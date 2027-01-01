@@ -1,0 +1,6 @@
+compute_fitness (total)          6.329 ms/call
+affinity_violations              4.393 ms/call
+topology_spread_penalty          1.784 ms/call
+fragmentation                    0.004 ms/call
+utilization_variance             0.002 ms/call
+count_active_nodes               0.035 ms/call

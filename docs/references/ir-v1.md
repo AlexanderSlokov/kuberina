@@ -43,8 +43,8 @@ requiredness do not change inside v1 — that is what v2 is for.
 Anywhere a number is accepted, a Kubernetes quantity string is accepted too, and both
 parse through `engine/src/quantity.rs` (Rust) and `cli/internal/quantity/` (Go).
 
-**The resource block.** Wherever `resources`, `requests`, `allocatable`, or an
-`observed` percentile appears, it has this shape and no other:
+**The resource block.** Wherever `resources`, `requests`, `allocatable`, or a
+`usage` percentile appears, it has this shape and no other:
 
 ```yaml
 cpu: 4.0
@@ -60,7 +60,7 @@ network:
 ```
 
 Flat spellings such as `disk_read` or `net_in` are **not** part of IR v1 and are
-rejected. Omitted dimensions default to `0` for demand (pods, DaemonSets, observed
+rejected. Omitted dimensions default to `0` for demand (pods, DaemonSets, `usage`
 percentiles) and to *unconstrained* for node `allocatable`, so a homelab file may omit
 throughput entirely and mean "not a limit here".
 
@@ -145,6 +145,8 @@ namespaces:
         cpu: 8
         gpu: 1
         ram: 64Gi
+      limits:                      # optional, closed mapping (ram only)
+        ram: 64Gi                  # optional, GiB; parsed like requests.ram
       nodeSelector:                # optional — hard constraint
         accelerator: h100
       tolerations:                 # optional
@@ -158,7 +160,7 @@ namespaces:
         maxSkew: 1
         topologyKey: zone
       gang: training-job                     # optional shorthand, see §3.2
-      observed: { ... }                      # optional, see §3.3
+      usage: { ... }                         # optional, see §3.3
     - name: inference
       requests: { cpu: 4, gpu: 1 }
       gpuMilli: 500                          # optional, see §3.4
@@ -172,6 +174,19 @@ groups:                                      # optional, see §3.2
     nodeSelector:
       accelerator: h100
 ```
+
+**Limits.** The optional `limits` block on a workload declaration is a closed mapping
+that accepts only `ram`:
+
+| Field | Type | Required | Default |
+|---|---|---|---|
+| `ram` | memory quantity (GiB) | no | absent |
+
+`limits.ram` parses like `requests.ram` (§1). An unknown key inside `limits` is an error
+that names the incorrect key. When `--pack-memory-by limit` is used, each Pod packs at
+`max(requests.ram, limits.ram)` (with a warning and fallback to `requests.ram` if
+`limits.ram` is absent). When any workload declares `limits.ram`, the Blueprint
+document reports per-node `memoryLimits` (§4).
 
 ### 3.1 Replica unrolling
 
@@ -209,6 +224,33 @@ trainer replica on its node. It does not require every replica there.
 Earlier releases matched targets against bare pod names, so no target in either form
 matched, and affinity and anti-affinity had no effect on any plan (issue #26).
 
+### 3.1.2 Topology spread
+
+The optional `topologySpread` block on a workload declaration asks the planner to
+distribute replicas across topology domains.
+
+| Field | Type | Required | Default |
+|---|---|---|---|
+| `maxSkew` | integer ≥ 0 | yes | — |
+| `topologyKey` | string (non-empty) | yes | — |
+
+An empty `topologyKey` is an error that names the Pod and the field.
+
+**Domain mapping.** Each `topologyKey` maps a node to a domain string as follows:
+
+| `topologyKey` | Resolved domain value |
+|---|---|
+| `zone`, `topology.kubernetes.io/zone` | `node.zone`, or `node.labels["topology.kubernetes.io/zone"]` when `node.zone` is empty |
+| `rack`, `topology.kubernetes.io/rack`, `kuberina.io/rack` | `node.rack`, or `node.labels["topology.kubernetes.io/rack"]`, or `node.labels["kuberina.io/rack"]` |
+| `kubernetes.io/hostname` | `node.labels["kubernetes.io/hostname"]`, or `node.name` when the label is empty |
+| any other non-empty key | `node.labels[topologyKey]` |
+
+**Semantics.** A spread group is identified by `(namespace, declaration_base_name,
+topologyKey)`. Every node with a non-empty domain value belongs to the domain set, and
+a domain with zero placed Pods of that group has count `0`. An unplaced Pod is not
+counted in any domain. Let `skew = max_count - min_count` across the domain set. The
+rule is soft: its penalty for one group is `max(0, skew - maxSkew)`.
+
 ### 3.2 Gangs
 
 A gang is placed all-or-nothing. There are two ways to declare one, and they interoperate.
@@ -242,16 +284,16 @@ penalizes a placement that admits fewer members than this. `colocate: true` requ
 every member on one node. Both were reachable only from unit tests before IR v1
 (issue #9).
 
-### 3.3 Observed usage
+### 3.3 Workload usage
 
-Optional, additive, and **not read by the packing model** in this release. It exists so
-that a producer of usage telemetry — a Prometheus export, VPA recommendations, or a
-`kubectl top` snapshot — can record steady state on the same terms as every other
-input: a file the operator reviews, never an endpoint the planner polls.
+The `usage` block is optional. A telemetry producer — such as a Prometheus export,
+VPA recommendations, or a `kubectl top` snapshot — uses `usage` to record steady-state
+consumption in the same file as the workload declarations. There is no `observed` alias;
+an input document that uses `observed` fails the parse and names `observed`.
 
 ```yaml
-observed:
-  window: 720h                     # retention the statistics summarize, verbatim
+usage:
+  window: 720h                     # retention that the statistics cover
   p50:  { cpu: 0.9, ram: 3Gi }
   p95:  { cpu: 2.4, ram: 5Gi }
   p99:  { cpu: 3.1, ram: 6Gi }
@@ -265,14 +307,13 @@ observed:
 | `p50`, `p95`, `p99`, `peak` | resource block | no | absent |
 | `exceeded_request_fraction` | float in `[0, 1]` | no | `0.0` |
 
-Each percentile is a full resource block and parses like any other. An absent
-percentile stays absent rather than becoming zero — the two mean different things.
-`exceeded_request_fraction` is kept because the percentiles lose it: a workload whose
-p99 sits below its request but which occasionally exceeds it entirely is mis-sized, not
-over-provisioned.
-
-Selecting what to pack against (`--pack-against p95`, as proposed in issue #13) is a
-separate decision and is not part of IR v1.
+Each percentile is a full resource block and parses like `requests`. An absent
+percentile stays absent and does not become zero. `exceeded_request_fraction` records
+how often usage exceeds the request: a workload whose `p99` is below its request can
+still exceed that request during short spikes. When `--pack-memory-by usage-p99` or
+`--pack-memory-by usage-peak` is used, each Pod packs at `max(requests.ram,
+usage.p99.ram)` or `max(requests.ram, usage.peak.ram)`, and keeps `requests.ram` when
+that percentile is absent.
 
 ### 3.4 GPU devices
 
@@ -356,11 +397,42 @@ solution:
 | `metadata.activeNodes` | integer | distinct nodes used |
 | `metadata.admission` | string, optional | `in-order` or `free` when the planner was allowed to leave Pods unplaced (§4.1); absent otherwise |
 | `metadata.unplaced` | integer, optional | number of entries in `unplaced`; present with `metadata.admission` |
+| `metadata.packMemoryBy` | string, optional | `usage-p99`, `usage-peak`, or `limit` when a non-default `--pack-memory-by` mode was used; absent for `request` (default) |
 | `solution` | map[string]string | `namespace/podname` → node name, one entry per placed pod |
 | `unplaced` | list[string], optional | identities of the Pods the planner declined; present with `metadata.admission` |
+| `memoryLimits` | map[string]object, optional | per-node memory-limit summary keyed by active node name (sorted alphabetically); present when any workload declares `limits.ram` |
 
 Every unrolled Pod appears exactly once, either in `solution` or in `unplaced`. Without
 `metadata.admission`, `unplaced` is absent and `solution` holds every Pod.
+
+When `memoryLimits` is present, it contains `{}` if zero nodes are active, or one entry
+per active node with these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `limits` | float (GiB) | sum of `limits.ram` for all Pods placed on the node (`0` for Pods without `limits.ram`) |
+| `allocatable` | float (GiB) | net node `allocatable.ram` after DaemonSet subtraction (Phase 0) |
+| `overcommitted` | boolean | `true` when `limits` exceeds `allocatable` |
+
+Example with `--pack-memory-by usage-p99` and `limits.ram`:
+
+```yaml
+apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 2
+  activeNodes: 1
+  packMemoryBy: usage-p99
+solution:
+  ai/worker-0000: gpu-008
+  ai/worker-0001: gpu-008
+memoryLimits:
+  gpu-008:
+    limits: 160
+    allocatable: 128
+    overcommitted: true
+```
 
 An infeasible blueprint additionally carries a comment banner at the top of the file.
 Consumers must treat `metadata.feasible: false` as refusal to apply, not as a warning.
@@ -412,7 +484,7 @@ least one further minor release and `kuberina` gains a conversion path.
 
 ## 6. Worked example
 
-A minimal but complete pair, exercising gangs and observed usage.
+A minimal but complete pair, exercising gangs, limits, and usage.
 
 ```yaml
 # infra.yaml
@@ -441,8 +513,9 @@ namespaces:
     - name: trainer
       replicas: 4
       requests: { cpu: 8, gpu: 1, ram: 32Gi }
+      limits: { ram: 64Gi }
       nodeSelector: { accelerator: h100 }
-      observed:
+      usage:
         window: 720h
         p95: { cpu: 6.1, ram: 28Gi }
         exceeded_request_fraction: 0.0
@@ -454,5 +527,5 @@ groups:
 ```
 
 This declares four pods that must land together on one H100 node, will still be
-admitted if only three fit, and carries a month of observed usage that this release
-records but does not act on.
+admitted if only three fit, sets a 64 GiB memory limit, and records one month of
+usage metrics.

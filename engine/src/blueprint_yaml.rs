@@ -3,14 +3,16 @@
 //! Moved out of `main.rs` so unit tests verify the document structure directly.
 
 use crate::admission::Admission;
+use crate::memory_pack::{PackMemoryBy, compute_memory_limits, format_yaml_f64};
 use crate::model::{Blueprint, Node, Pod, UNPLACED, placements};
 use crate::parser::{IR_API_VERSION, KIND_BLUEPRINT};
 
 /// How the run that produced the blueprint ended, for its header.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct BlueprintVerdict {
     pub feasible: bool,
     pub admission: Option<Admission>,
+    pub pack_memory_by: PackMemoryBy,
 }
 
 /// Render the Blueprint YAML document for `best` against `nodes`.
@@ -44,6 +46,9 @@ pub fn render_blueprint_yaml(
     if verdict.admission.is_some() {
         yaml.push_str(&unplaced_list(best, pods));
     }
+    if pods.iter().any(|p| p.limits_ram.is_some()) {
+        yaml.push_str(&memory_limits_block(best, pods, nodes));
+    }
     yaml
 }
 
@@ -61,7 +66,31 @@ fn header(best: &Blueprint, verdict: BlueprintVerdict) -> String {
             admission.label()
         ));
     }
+    if verdict.pack_memory_by != PackMemoryBy::Request {
+        header.push_str(&format!(
+            "  packMemoryBy: {}\n",
+            verdict.pack_memory_by.label()
+        ));
+    }
     header
+}
+
+fn memory_limits_block(best: &Blueprint, pods: &[Pod], nodes: &[Node]) -> String {
+    let entries = compute_memory_limits(best, pods, nodes);
+    if entries.is_empty() {
+        return "memoryLimits: {}\n".to_string();
+    }
+    let mut out = String::from("memoryLimits:\n");
+    for entry in entries {
+        out.push_str(&format!(
+            "  {}:\n    limits: {}\n    allocatable: {}\n    overcommitted: {}\n",
+            entry.node_name,
+            format_yaml_f64(entry.limits),
+            format_yaml_f64(entry.allocatable),
+            entry.overcommitted,
+        ));
+    }
+    out
 }
 
 fn unplaced_list(best: &Blueprint, pods: &[Pod]) -> String {
@@ -101,6 +130,7 @@ mod tests {
         let verdict = BlueprintVerdict {
             feasible: true,
             admission: None,
+            pack_memory_by: PackMemoryBy::Request,
         };
         let yaml = render_blueprint_yaml(&blueprint(vec![0, 1], 2.0), &pods, &nodes, verdict);
         assert_eq!(
@@ -116,6 +146,7 @@ mod tests {
         let verdict = BlueprintVerdict {
             feasible: true,
             admission: Some(Admission::InOrder),
+            pack_memory_by: PackMemoryBy::Request,
         };
         let yaml =
             render_blueprint_yaml(&blueprint(vec![0, UNPLACED], 1.0), &pods, &nodes, verdict);
@@ -133,10 +164,31 @@ mod tests {
         let verdict = BlueprintVerdict {
             feasible: false,
             admission: None,
+            pack_memory_by: PackMemoryBy::Request,
         };
         let yaml = render_blueprint_yaml(&blueprint(vec![0], 1.0), &pods, &nodes, verdict);
         assert!(yaml.starts_with(
             "# INFEASIBLE: this placement exceeds node capacity.\n# Written for inspection only. Do not deploy. Check the engine output.\napiVersion:"
         ));
+    }
+
+    #[test]
+    fn emits_pack_memory_by_and_memory_limits_when_applicable() {
+        let mut p1 = cpu_pod("a", 1.0);
+        p1.limits_ram = Some(8.0);
+        let mut p2 = cpu_pod("b", 1.0);
+        p2.limits_ram = Some(8.0);
+        let mut n1 = cpu_node("node-a", 4.0);
+        n1.allocatable.ram = 12.0;
+        let verdict = BlueprintVerdict {
+            feasible: true,
+            admission: None,
+            pack_memory_by: PackMemoryBy::UsageP99,
+        };
+        let yaml = render_blueprint_yaml(&blueprint(vec![0, 0], 1.0), &[p1, p2], &[n1], verdict);
+        assert_eq!(
+            yaml,
+            "apiVersion: kuberina.io/v1\nkind: Blueprint\nmetadata:\n  feasible: true\n  pods: 2\n  activeNodes: 1\n  packMemoryBy: usage-p99\nsolution:\n  ns/a: node-a\n  ns/b: node-a\nmemoryLimits:\n  node-a:\n    limits: 16\n    allocatable: 12\n    overcommitted: true\n"
+        );
     }
 }

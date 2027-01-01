@@ -35,10 +35,7 @@ func PlacementProblems(pods []UnrolledPod, solution map[string]string, unplaced 
 func strangerProblems(known map[string]struct{}, solution map[string]string, unplaced []string) []string {
 	seen := make(map[string]struct{})
 	var strangers []string
-	solKeys := make([]string, 0, len(solution))
-	for id := range solution {
-		solKeys = append(solKeys, id)
-	}
+	solKeys := mapKeys(solution)
 	sort.Strings(solKeys)
 	for _, id := range append(solKeys, unplaced...) {
 		if _, ok := known[id]; ok {
@@ -59,12 +56,9 @@ func strangerProblems(known map[string]struct{}, solution map[string]string, unp
 //
 //	ranks, err := check.ArrivalRanks(pods)
 func ArrivalRanks(pods []UnrolledPod) (map[string]int, error) {
-	indices := make([]int, len(pods))
-	for i, pod := range pods {
-		if pod.Arrival == nil {
-			return nil, fmt.Errorf("Pod %q has no arrival; in-order admission requires arrival on every declaration", pod.Identity)
-		}
-		indices[i] = i
+	indices, err := collectArrivalIndices(pods)
+	if err != nil {
+		return nil, err
 	}
 	sort.Slice(indices, func(a, b int) bool {
 		ia, ib := indices[a], indices[b]
@@ -78,6 +72,17 @@ func ArrivalRanks(pods []UnrolledPod) (map[string]int, error) {
 		ranks[pods[idx].Identity] = rank
 	}
 	return ranks, nil
+}
+
+func collectArrivalIndices(pods []UnrolledPod) ([]int, error) {
+	indices := make([]int, len(pods))
+	for i, pod := range pods {
+		if pod.Arrival == nil {
+			return nil, fmt.Errorf("Pod %q has no arrival; in-order admission requires arrival on every declaration", pod.Identity)
+		}
+		indices[i] = i
+	}
+	return indices, nil
 }
 
 // GPUAllocation returns placed GPU demand and finite cluster GPU capacity in devices.
@@ -102,6 +107,15 @@ func GPUAllocation(nodes []EffectiveNode, pods []UnrolledPod, solution map[strin
 	return placed, capacity
 }
 
+type admissionContext struct {
+	ranks    map[string]int
+	podMap   map[string]UnrolledPod
+	nodeMap  map[string]EffectiveNode
+	loads    map[string]ir.Vector8D
+	solution map[string]string
+	packMode string
+}
+
 // InOrderViolations returns (unplaced, later) pairs where the unplaced Pod could
 // take the place of a placed Pod that arrived after it (ir-v1.md §4.1).
 //
@@ -109,24 +123,38 @@ func GPUAllocation(nodes []EffectiveNode, pods []UnrolledPod, solution map[strin
 //
 //	violations, err := check.InOrderViolations(nodes, pods, bp.Solution, bp.Unplaced)
 func InOrderViolations(
-	nodes []EffectiveNode,
-	pods []UnrolledPod,
-	solution map[string]string,
-	unplaced []string,
+	nodes []EffectiveNode, pods []UnrolledPod, solution map[string]string, unplaced []string,
+) ([]InOrderViolation, error) {
+	return InOrderViolationsForMode(nodes, pods, solution, unplaced, PackMemoryRequest)
+}
+
+// InOrderViolationsForMode returns (unplaced, later) pairs where the unplaced Pod could
+// take the place of a placed Pod that arrived after it under packMode (ir-v1.md §4.1).
+//
+// Example:
+//
+//	violations, err := check.InOrderViolationsForMode(nodes, pods, bp.Solution, bp.Unplaced, check.PackMemoryLimit)
+func InOrderViolationsForMode(
+	nodes []EffectiveNode, pods []UnrolledPod, solution map[string]string, unplaced []string, packMode string,
 ) ([]InOrderViolation, error) {
 	ranks, err := ArrivalRanks(pods)
 	if err != nil {
 		return nil, err
 	}
 	podMap := indexPodsByID(pods)
-	nodeMap := indexNodesByName(nodes)
-	loads := computeSolutionLoads(podMap, solution)
-	placedOrdered := sortedByRank(mapKeys(solution), ranks)
-	unplacedOrdered := sortedByRank(unplaced, ranks)
+	ctx := admissionContext{
+		ranks: ranks, podMap: podMap, nodeMap: indexNodesByName(nodes),
+		loads: computeSolutionLoads(podMap, solution, packMode), solution: solution, packMode: packMode,
+	}
+	return collectInOrderViolations(ctx, sortedByRank(unplaced, ranks), sortedByRank(mapKeys(solution), ranks))
+}
 
+func collectInOrderViolations(
+	ctx admissionContext, unplacedOrdered, placedOrdered []string,
+) ([]InOrderViolation, error) {
 	var violations []InOrderViolation
 	for _, early := range unplacedOrdered {
-		later, found, err := firstReplaceableLater(early, placedOrdered, ranks, podMap, nodeMap, loads, solution)
+		later, found, err := firstReplaceableLater(early, placedOrdered, ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -137,22 +165,14 @@ func InOrderViolations(
 	return violations, nil
 }
 
-func firstReplaceableLater(
-	early string,
-	placedOrdered []string,
-	ranks map[string]int,
-	podMap map[string]UnrolledPod,
-	nodeMap map[string]EffectiveNode,
-	loads map[string]ir.Vector8D,
-	solution map[string]string,
-) (string, bool, error) {
-	earlyRank := ranks[early]
+func firstReplaceableLater(early string, placedOrdered []string, ctx admissionContext) (string, bool, error) {
+	earlyRank := ctx.ranks[early]
 	for _, later := range placedOrdered {
-		if ranks[later] <= earlyRank {
+		if ctx.ranks[later] <= earlyRank {
 			continue
 		}
-		node := nodeMap[solution[later]]
-		ok, err := couldTakePlace(podMap[early], podMap[later], node, loads[node.Name], podMap, solution)
+		node := ctx.nodeMap[ctx.solution[later]]
+		ok, err := couldTakePlace(ctx.podMap[early], ctx.podMap[later], node, ctx)
 		if err != nil {
 			return "", false, err
 		}
@@ -163,38 +183,62 @@ func firstReplaceableLater(
 	return "", false, nil
 }
 
-func couldTakePlace(
-	incoming, leaving UnrolledPod,
-	node EffectiveNode,
-	nodeLoad ir.Vector8D,
-	podMap map[string]UnrolledPod,
-	solution map[string]string,
-) (bool, error) {
+func couldTakePlace(incoming, leaving UnrolledPod, node EffectiveNode, ctx admissionContext) (bool, error) {
 	if !labelsMatchSelector(node.Labels, incoming.NodeSelector) {
 		return false, nil
 	}
-	for d := ir.Dimension(0); d < ir.DimCount; d++ {
-		after := nodeLoad[d] - leaving.Requests[d] + incoming.Requests[d]
-		if after > node.Capacity[d]+floatTolerance {
-			return false, nil
-		}
+	if !fitsSwapResources(incoming, leaving, node, ctx.loads[node.Name], ctx.packMode) {
+		return false, nil
 	}
 	if node.GPUDevices == 0 {
 		return true, nil
 	}
-	shapes, err := shapesAfterSwap(node.Name, incoming, leaving.Identity, podMap, solution)
+	shapes, err := shapesAfterSwap(node.Name, incoming, leaving.Identity, ctx.podMap, ctx.solution)
 	if err != nil {
 		return false, err
 	}
 	return FitsOnDevices(node.GPUDevices, shapes), nil
 }
 
+func fitsSwapResources(
+	incoming, leaving UnrolledPod, node EffectiveNode, nodeLoad ir.Vector8D, packMode string,
+) bool {
+	inReq := effectiveRequests(incoming, packMode)
+	outReq := effectiveRequests(leaving, packMode)
+	for d := ir.Dimension(0); d < ir.DimCount; d++ {
+		if nodeLoad[d]-outReq[d]+inReq[d] > node.Capacity[d]+floatTolerance {
+			return false
+		}
+	}
+	return true
+}
+
+func effectiveRequests(pod UnrolledPod, packMode string) ir.Vector8D {
+	req := pod.Requests
+	// Ignore fallback warnings here because accumulateLoads emits them once per Pod.
+	req[ir.DimRAM], _ = PackedRAM(pod, packMode)
+	return req
+}
+
 func shapesAfterSwap(
-	nodeName string,
-	incoming UnrolledPod,
-	leavingID string,
-	podMap map[string]UnrolledPod,
-	solution map[string]string,
+	nodeName string, incoming UnrolledPod, leavingID string, podMap map[string]UnrolledPod, solution map[string]string,
+) ([]DeviceShape, error) {
+	shapes, err := collectNodeDeviceShapes(nodeName, leavingID, podMap, solution)
+	if err != nil {
+		return nil, err
+	}
+	shape, usesGPU, err := PodDeviceShape(incoming)
+	if err != nil {
+		return nil, err
+	}
+	if usesGPU {
+		shapes = append(shapes, shape)
+	}
+	return shapes, nil
+}
+
+func collectNodeDeviceShapes(
+	nodeName, leavingID string, podMap map[string]UnrolledPod, solution map[string]string,
 ) ([]DeviceShape, error) {
 	var shapes []DeviceShape
 	for id, assigned := range solution {
@@ -209,19 +253,16 @@ func shapesAfterSwap(
 			shapes = append(shapes, shape)
 		}
 	}
-	if shape, usesGPU, err := PodDeviceShape(incoming); err != nil {
-		return nil, err
-	} else if usesGPU {
-		shapes = append(shapes, shape)
-	}
 	return shapes, nil
 }
 
-func computeSolutionLoads(podMap map[string]UnrolledPod, solution map[string]string) map[string]ir.Vector8D {
+func computeSolutionLoads(
+	podMap map[string]UnrolledPod, solution map[string]string, packMode string,
+) map[string]ir.Vector8D {
 	loads := make(map[string]ir.Vector8D)
 	for id, nodeName := range solution {
 		vec := loads[nodeName]
-		req := podMap[id].Requests
+		req := effectiveRequests(podMap[id], packMode)
 		for d := ir.Dimension(0); d < ir.DimCount; d++ {
 			vec[d] += req[d]
 		}

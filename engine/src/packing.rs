@@ -144,6 +144,14 @@ impl<'a> Packing<'a> {
         self.nodes
     }
 
+    pub fn residual_on(&self, node_idx: usize) -> ResourceVector {
+        self.residual[node_idx]
+    }
+
+    pub fn device_ledger(&self) -> &DeviceLedger {
+        &self.devices
+    }
+
     /// The assignment alone, for a caller that recomputes loads itself (the GA).
     pub fn into_assignment(self) -> Vec<usize> {
         self.assignment

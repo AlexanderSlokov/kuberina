@@ -3,8 +3,11 @@ package ir
 import (
 	"math"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const goldenInfraYAML = `apiVersion: kuberina.io/v1
@@ -53,6 +56,8 @@ namespaces:
         storage: 100Gi
         disk: { read: 500M, write: 500 }
         network: { in: 1G, out: 1000 }
+      limits:
+        ram: 64Gi
       nodeSelector: { accelerator: h100 }
       tolerations:
         - key: dedicated
@@ -65,7 +70,7 @@ namespaces:
         maxSkew: 1
         topologyKey: zone
       gang: training-job
-      observed:
+      usage:
         window: 720h
         p50: { cpu: 900m, ram: 3Gi }
         p95: { cpu: 2.4, ram: 5Gi }
@@ -139,7 +144,7 @@ func TestParseInfrastructureReconcilesGPUDevices(t *testing.T) {
 	}
 }
 
-func TestParseWorkloadsUnitsArrivalObservedAndGroups(t *testing.T) {
+func TestParseWorkloadsUnitsLimitsArrivalUsageAndGroups(t *testing.T) {
 	wl, err := ParseWorkloads([]byte(goldenWorkloadsYAML), "golden_workloads.yaml")
 	if err != nil {
 		t.Fatalf("ParseWorkloads: %v", err)
@@ -151,18 +156,50 @@ func TestParseWorkloadsUnitsArrivalObservedAndGroups(t *testing.T) {
 	trainer := pods[0]
 	assertVectorClose(t, "trainer demand", trainer.Requests.DemandVector(),
 		Vector8D{4, 32, 1, 100, 500, 500, 1000, 1000})
+	if trainer.Limits == nil || !trainer.Limits.HasRAM || math.Abs(trainer.Limits.RAM-64) > 1e-9 {
+		t.Fatalf("limits.ram not parsed: %+v", trainer.Limits)
+	}
 	if trainer.Arrival == nil || *trainer.Arrival != 0 {
 		t.Fatalf("arrival: 0 must be distinct from nil, got %v", trainer.Arrival)
 	}
-	if trainer.Observed == nil || math.Abs(trainer.Observed.P50.CPU-0.9) > 1e-9 {
-		t.Fatalf("observed.p50.cpu not parsed: %+v", trainer.Observed)
+	if trainer.Usage == nil || math.Abs(trainer.Usage.P50.CPU-0.9) > 1e-9 {
+		t.Fatalf("usage.p50.cpu not parsed: %+v", trainer.Usage)
 	}
 	inf := pods[1]
+	if inf.Limits != nil {
+		t.Fatalf("omitted limits must stay nil, got %+v", inf.Limits)
+	}
 	if inf.GPUMilli != 500 || inf.Arrival == nil || *inf.Arrival != 17 {
 		t.Fatalf("inference fields wrong: gpuMilli=%d arrival=%v", inf.GPUMilli, inf.Arrival)
 	}
 	if len(wl.Groups) != 1 || !wl.Groups[0].Colocate || wl.Groups[0].MinMembers != 2 {
 		t.Fatalf("groups not parsed: %+v", wl.Groups)
+	}
+}
+
+func TestParseWorkloadsAcceptsZeroRamLimitAndRejectsObservedAndUnknownLimitsKey(t *testing.T) {
+	zeroYAML := "namespaces:\n  ai:\n    - name: z\n      limits: { ram: 0 }\n"
+	wl, err := ParseWorkloads([]byte(zeroYAML), "zero.yaml")
+	if err != nil {
+		t.Fatalf("explicit limits.ram: 0 must parse: %v", err)
+	}
+	z := wl.Namespaces["ai"][0]
+	if z.Limits == nil || !z.Limits.HasRAM || z.Limits.RAM != 0 {
+		t.Fatalf("explicit limits.ram: 0 lost HasRAM: %+v", z.Limits)
+	}
+	rejectCases := []struct {
+		body string
+		want string
+	}{
+		{"namespaces:\n  ai:\n    - name: p\n      observed: { window: 24h }\n", "observed"},
+		{"namespaces:\n  ai:\n    - name: p\n      limits: { cpu: 4 }\n", "cpu"},
+		{"namespaces:\n  ai:\n    - name: p\n      limits: 64\n", "mapping"},
+		{"namespaces:\n  ai:\n    - name: p\n      limits: { ram: [64] }\n", "quantity"},
+	}
+	for _, tc := range rejectCases {
+		if _, err := ParseWorkloads([]byte(tc.body), "bad.yaml"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected error containing %q for %q, got %v", tc.want, tc.body, err)
+		}
 	}
 }
 
@@ -233,6 +270,66 @@ unplaced:
 	}
 	if bp.Metadata.Feasible || len(bp.Unplaced) != 1 {
 		t.Fatalf("unexpected blueprint fields: %+v", bp)
+	}
+}
+
+func TestBlueprintPackMemoryByAndMemoryLimitsRoundTrip(t *testing.T) {
+	body := `apiVersion: kuberina.io/v1
+kind: Blueprint
+metadata:
+  feasible: true
+  pods: 2
+  activeNodes: 1
+  packMemoryBy: usage-p99
+solution:
+  ai/a-0: node-a
+  ai/b-0: node-a
+memoryLimits:
+  node-a:
+    limits: 16
+    allocatable: 12
+    overcommitted: true
+`
+	bp, err := ParseBlueprintDocument([]byte(body), "bp-mem.yaml")
+	if err != nil {
+		t.Fatalf("ParseBlueprintDocument: %v", err)
+	}
+	if bp.Metadata.PackMemoryBy != "usage-p99" {
+		t.Fatalf("PackMemoryBy = %q, want usage-p99", bp.Metadata.PackMemoryBy)
+	}
+	wantLimits := map[string]NodeMemoryLimits{
+		"node-a": {Limits: 16, Allocatable: 12, Overcommitted: true},
+	}
+	if !reflect.DeepEqual(bp.MemoryLimits, wantLimits) {
+		t.Fatalf("MemoryLimits = %+v, want %+v", bp.MemoryLimits, wantLimits)
+	}
+	encoded, err := yaml.Marshal(bp)
+	if err != nil {
+		t.Fatalf("yaml.Marshal: %v", err)
+	}
+	roundTrip, err := ParseBlueprintDocument(encoded, "roundtrip.yaml")
+	if err != nil {
+		t.Fatalf("ParseBlueprintDocument round-trip: %v", err)
+	}
+	if roundTrip.Metadata.PackMemoryBy != "usage-p99" || !reflect.DeepEqual(roundTrip.MemoryLimits, wantLimits) {
+		t.Fatalf("round-trip mismatch: %+v", roundTrip)
+	}
+}
+
+func TestBlueprintOmitsEmptyPackMemoryByAndMemoryLimitsOnMarshal(t *testing.T) {
+	bp := &Blueprint{
+		APIVersion: APIVersion,
+		Kind:       KindBlueprint,
+		Metadata:   BlueprintMetadata{Feasible: true, Pods: 1, ActiveNodes: 1},
+		Solution:   map[string]string{"ai/a-0": "node-a"},
+	}
+	encoded, err := yaml.Marshal(bp)
+	if err != nil {
+		t.Fatalf("yaml.Marshal: %v", err)
+	}
+	text := string(encoded)
+	if strings.Contains(text, "packMemoryBy") || strings.Contains(text, "memoryLimits") {
+		t.Fatalf("unexpected empty memory fields in marshaled YAML:\n%s", text)
 	}
 }
 

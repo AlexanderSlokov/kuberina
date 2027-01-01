@@ -172,16 +172,16 @@ func convertWorkload(obj *k8s.Object, declarations []declaration) (ir.Pod, []str
 	if err != nil {
 		return ir.Pod{}, nil, err
 	}
+	limits, err := sumMemoryLimits(spec, obj.Metadata.Name)
+	if err != nil {
+		return ir.Pod{}, nil, err
+	}
 	affinity, anti, warnings := resolveAffinity(obj, spec, declarations)
-
 	return ir.Pod{
-		Name:           obj.Metadata.Name,
-		Replicas:       obj.ReplicaCount(),
-		Requests:       requests,
-		NodeSelector:   spec.NodeSelector,
-		Tolerations:    convertTolerations(spec.Tolerations),
-		Affinity:       affinity,
-		AntiAffinity:   anti,
+		Name: obj.Metadata.Name, Replicas: obj.ReplicaCount(),
+		Requests: requests, Limits: limits, NodeSelector: spec.NodeSelector,
+		Tolerations: convertTolerations(spec.Tolerations),
+		Affinity:    affinity, AntiAffinity: anti,
 		TopologySpread: convertSpread(spec.TopologySpreadConstraints),
 	}, warnings, nil
 }
@@ -222,6 +222,27 @@ func sumContainers(spec k8s.PodSpec, owner string) (ir.Resources, error) {
 		total = addResources(total, part)
 	}
 	return total, nil
+}
+
+// sumMemoryLimits adds memory limits across non-init containers in GiB.
+func sumMemoryLimits(spec k8s.PodSpec, owner string) (*ir.Limits, error) {
+	var total float64
+	hasLimit := false
+	for _, c := range spec.Containers {
+		gib, ok, err := memoryLimitFrom(c.Resources.Limits, fmt.Sprintf("%s/%s", owner, c.Name))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		total += gib
+		hasLimit = true
+	}
+	if !hasLimit {
+		return nil, nil
+	}
+	return &ir.Limits{RAM: total, HasRAM: true}, nil
 }
 
 func addResources(a, b ir.Resources) ir.Resources {

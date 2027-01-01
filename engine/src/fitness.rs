@@ -8,7 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::csp::{compute_capacity_overflow, compute_selector_violations, node_within_capacity};
+use crate::csp::{compute_capacity_overflow, compute_selector_violations};
+use crate::gangs::{evaluate_gang_penalty, has_admission};
 use crate::gpu_stranding::stranded_gpu;
 use crate::model::{
     Blueprint, FitnessWeights, Node, Pod, PodGroup, ResourceVector, Scorecard, UNPLACED, placements,
@@ -27,8 +28,14 @@ pub fn compute_fitness(
 ) -> (f64, Scorecard) {
     let mut sc = Scorecard::default();
 
-    let penalty = compute_hard_penalty(blueprint, pods, nodes, groups, &mut sc)
-        + breach_surcharge(&sc, weights);
+    let penalty = compute_hard_penalty(
+        blueprint,
+        pods,
+        nodes,
+        groups,
+        has_admission(weights),
+        &mut sc,
+    ) + breach_surcharge(&sc, weights);
 
     let f_nodes = count_active_nodes(&blueprint.assignment, nodes.len()) as f64;
     // WHY stranded GPUs: room left on a partly used device serves only small Pods
@@ -66,11 +73,19 @@ pub fn compute_fitness(
 /// # use kuberina_engine::fitness::count_active_nodes;
 /// assert_eq!(count_active_nodes(&[0, 0, 2], 3), 2);
 /// ```
-pub fn count_active_nodes(assignment: &[usize], _num_nodes: usize) -> usize {
-    let seen: HashSet<usize> = placements(assignment)
-        .map(|(_, node_idx)| node_idx)
-        .collect();
-    seen.len()
+pub fn count_active_nodes(assignment: &[usize], num_nodes: usize) -> usize {
+    let mut active = vec![false; num_nodes];
+    let mut count = 0_usize;
+    for (_, node_idx) in placements(assignment) {
+        let Some(seen) = active.get_mut(node_idx) else {
+            continue;
+        };
+        if !*seen {
+            *seen = true;
+            count += 1;
+        }
+    }
+    count
 }
 
 /// f_frag: sum of wasted capacity on active nodes across all dimensions.
@@ -80,33 +95,38 @@ pub fn compute_fragmentation(node_load: &[ResourceVector], nodes: &[Node]) -> f6
     let mut total_waste = 0.0_f64;
     for (j, load) in node_load.iter().enumerate() {
         // WHY: skip empty nodes — they have no waste, they're just unused.
-        if load.is_zero() {
-            continue;
-        }
-        let cap = &nodes[j].allocatable;
-        total_waste += (cap.cpu - load.cpu).max(0.0);
-        total_waste += (cap.ram - load.ram).max(0.0);
-        total_waste += (cap.gpu - load.gpu).max(0.0);
-        // WHY: guard against f64::MAX unconstrained dimensions.
-        // If node doesn't declare a limit (default=MAX), skip that dim
-        // from waste calc — otherwise waste = MAX → poisons fitness.
-        if cap.storage < f64::MAX {
-            total_waste += (cap.storage - load.storage).max(0.0);
-        }
-        if cap.disk_read < f64::MAX {
-            total_waste += (cap.disk_read - load.disk_read).max(0.0);
-        }
-        if cap.disk_write < f64::MAX {
-            total_waste += (cap.disk_write - load.disk_write).max(0.0);
-        }
-        if cap.net_in < f64::MAX {
-            total_waste += (cap.net_in - load.net_in).max(0.0);
-        }
-        if cap.net_out < f64::MAX {
-            total_waste += (cap.net_out - load.net_out).max(0.0);
+        if !load.is_zero() {
+            add_node_waste(&mut total_waste, load, &nodes[j].allocatable);
         }
     }
     total_waste
+}
+
+/// Sum wasted capacity on one active node across constrained dimensions.
+pub(crate) fn node_waste(load: &ResourceVector, cap: &ResourceVector) -> f64 {
+    let mut waste = 0.0_f64;
+    add_node_waste(&mut waste, load, cap);
+    waste
+}
+
+fn add_node_waste(total: &mut f64, load: &ResourceVector, cap: &ResourceVector) {
+    *total += (cap.cpu - load.cpu).max(0.0);
+    if cap.ram < f64::MAX {
+        *total += (cap.ram - load.ram).max(0.0);
+    }
+    *total += (cap.gpu - load.gpu).max(0.0);
+    // WHY: guard against f64::MAX unconstrained dimensions so waste cannot poison fitness.
+    for (c, l) in [
+        (cap.storage, load.storage),
+        (cap.disk_read, load.disk_read),
+        (cap.disk_write, load.disk_write),
+        (cap.net_in, load.net_in),
+        (cap.net_out, load.net_out),
+    ] {
+        if c < f64::MAX {
+            *total += (c - l).max(0.0);
+        }
+    }
 }
 
 /// f_affinity: count soft affinity/anti-affinity violations.
@@ -120,9 +140,47 @@ pub fn compute_fragmentation(node_load: &[ResourceVector], nodes: &[Node]) -> f6
 /// let violations = compute_affinity_violations(&blueprint.assignment, &pods);
 /// ```
 pub fn compute_affinity_violations(assignment: &[usize], pods: &[Pod]) -> usize {
+    if pods.iter().all(|p| p.targets_resolved) {
+        return unmet_resolved_affinity(assignment, pods)
+            + colocated_resolved_anti_affinity(assignment, pods);
+    }
     let index_of = identity_index(pods);
     unmet_affinity_entries(assignment, pods, &index_of)
         + colocated_anti_affinity_pairs(assignment, pods, &index_of)
+}
+
+/// Affinity entries with no named pod on the declaring pod's node (pre-resolved indices).
+fn unmet_resolved_affinity(assignment: &[usize], pods: &[Pod]) -> usize {
+    let mut unmet = 0;
+    for (i, pod) in pods.iter().enumerate() {
+        let node_i = assignment[i];
+        if node_i == UNPLACED {
+            continue;
+        }
+        unmet += pod
+            .affinity_indices
+            .iter()
+            .filter(|entry| !entry.is_empty() && entry.iter().all(|&j| assignment[j] != node_i))
+            .count();
+    }
+    unmet
+}
+
+/// Distinct anti-affinity pairs sharing a node (pre-resolved, stored on lower-indexed pod).
+fn colocated_resolved_anti_affinity(assignment: &[usize], pods: &[Pod]) -> usize {
+    let mut violations = 0;
+    for (i, pod) in pods.iter().enumerate() {
+        let node_i = assignment[i];
+        if node_i == UNPLACED {
+            continue;
+        }
+        violations += pod
+            .anti_affinity_indices
+            .iter()
+            .filter(|&&j| assignment[j] == node_i)
+            .count();
+    }
+    violations
 }
 
 /// Map each pod's `(namespace, name)` to its index, without allocating.
@@ -220,103 +278,7 @@ pub fn compute_utilization_variance(node_load: &[ResourceVector], nodes: &[Node]
 /// // Tested via compute_fitness integration
 /// ```
 pub fn compute_topology_spread_penalty(assignment: &[usize], pods: &[Pod], nodes: &[Node]) -> f64 {
-    let mut penalty = 0.0_f64;
-
-    // Collect pods that have topology_spread set
-    for (i, pod) in pods.iter().enumerate() {
-        let ts = match &pod.topology_spread {
-            Some(ts) => ts,
-            None => continue,
-        };
-
-        // WHY: only count from the first replica to avoid double-counting.
-        // All replicas share the same constraint, but we evaluate the
-        // distribution of ALL pods with the same group_name + spread key.
-        if !is_first_with_spread(pods, i) {
-            continue;
-        }
-
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        // Pre-populate with all available domains to correctly calculate skew
-        // even if some domains end up with 0 pods.
-        for node in nodes {
-            let domain = match ts.topology_key.as_str() {
-                "zone" => &node.zone,
-                "rack" => &node.rack,
-                _ => "",
-            };
-            if !domain.is_empty() {
-                counts.insert(domain, 0);
-            }
-        }
-
-        // Count pods sharing the same spread group
-        for (j, other) in pods.iter().enumerate() {
-            let same_spread = match &other.topology_spread {
-                Some(ots) => {
-                    ots.topology_key == ts.topology_key
-                        && other.namespace == pod.namespace
-                        && share_base_name(&pod.name, &other.name)
-                }
-                None => false,
-            };
-            if !same_spread || assignment[j] == UNPLACED {
-                continue;
-            }
-            let node = &nodes[assignment[j]];
-            let domain = match ts.topology_key.as_str() {
-                "zone" => &node.zone,
-                "rack" => &node.rack,
-                _ => "",
-            };
-            if !domain.is_empty() {
-                *counts.entry(domain).or_insert(0) += 1;
-            }
-        }
-
-        if counts.len() < 2 {
-            continue;
-        }
-
-        let max_count = counts.values().copied().max().unwrap_or(0);
-        let min_count = counts.values().copied().min().unwrap_or(0);
-        let skew = max_count.saturating_sub(min_count);
-        if skew > ts.max_skew {
-            penalty += (skew - ts.max_skew) as f64;
-        }
-    }
-    penalty
-}
-
-/// True if this is the first pod in the list with a topology_spread
-/// and the same base name (i.e., don't re-evaluate for each replica).
-fn is_first_with_spread(pods: &[Pod], idx: usize) -> bool {
-    let pod = &pods[idx];
-    let ts = match &pod.topology_spread {
-        Some(ts) => ts,
-        None => return false,
-    };
-    for (j, other) in pods.iter().enumerate() {
-        if j >= idx {
-            return true;
-        }
-        if other.topology_spread.as_ref().is_some_and(|ots| {
-            ots.topology_key == ts.topology_key
-                && other.namespace == pod.namespace
-                && share_base_name(&pod.name, &other.name)
-        }) {
-            return false;
-        }
-    }
-    true
-}
-
-/// Check if two pod names share the same base (before replica suffix).
-/// "worker-0000" and "worker-0003" share base "worker".
-fn share_base_name(a: &str, b: &str) -> bool {
-    let base_a = a.rsplit_once('-').map(|(b, _)| b).unwrap_or(a);
-    let base_b = b.rsplit_once('-').map(|(b, _)| b).unwrap_or(b);
-    base_a == base_b
+    crate::fitness_index::eval_topology_spread(assignment, pods, nodes)
 }
 
 /// Φ(s): gradient penalty scalar for hard constraints.
@@ -332,6 +294,7 @@ fn compute_hard_penalty(
     pods: &[Pod],
     nodes: &[Node],
     groups: &[PodGroup],
+    free_admission: bool,
     sc: &mut Scorecard,
 ) -> f64 {
     let mut total = 0.0_f64;
@@ -350,7 +313,14 @@ fn compute_hard_penalty(
         sc.selector_penalty = p;
     }
 
-    let gp = gang_penalty(blueprint, pods, nodes, groups);
+    let gp = gang_penalty_raw(
+        &blueprint.assignment,
+        &blueprint.node_load,
+        pods,
+        nodes,
+        groups,
+        free_admission,
+    );
     sc.gang_penalty = gp;
     total += gp;
 
@@ -363,7 +333,7 @@ fn compute_hard_penalty(
 /// (X-5), a breach of capacity saved more than its 1,000,000 base penalty, and free
 /// admission wrote an infeasible blueprint. With the ceiling added, a breach costs more
 /// than declining every Pod. Zero without admission, so other runs score as before.
-fn breach_surcharge(sc: &Scorecard, weights: &FitnessWeights) -> f64 {
+pub(crate) fn breach_surcharge(sc: &Scorecard, weights: &FitnessWeights) -> f64 {
     let breached = sc.capacity_penalty > 0.0 || sc.selector_penalty > 0.0 || sc.gang_penalty > 1e-9;
     if breached {
         weights.unplaced.ceiling
@@ -372,33 +342,28 @@ fn breach_surcharge(sc: &Scorecard, weights: &FitnessWeights) -> f64 {
     }
 }
 
-/// Soft penalty if any gang pod can't fit on its assigned node.
-///
-/// Penalty scales linearly with the number of missing pods to reach min_members.
+#[cfg(test)]
 fn gang_penalty(blueprint: &Blueprint, pods: &[Pod], nodes: &[Node], groups: &[PodGroup]) -> f64 {
-    let mut penalty = 0.0_f64;
-    for group in groups {
-        let placed = group
-            .pod_indices
-            .iter()
-            .filter(|&&pod_idx| {
-                let node_idx = blueprint.assignment[pod_idx];
-                node_idx != UNPLACED
-                    && node_within_capacity(
-                        node_idx,
-                        &blueprint.assignment,
-                        &blueprint.node_load,
-                        pods,
-                        nodes,
-                    )
-            })
-            .count();
-        if placed < group.min_members {
-            let missing = group.min_members - placed;
-            penalty += 500_000.0 + missing as f64 * 10_000.0;
-        }
-    }
-    penalty
+    gang_penalty_raw(
+        &blueprint.assignment,
+        &blueprint.node_load,
+        pods,
+        nodes,
+        groups,
+        false,
+    )
+}
+
+/// Gang penalty computed directly from assignment and node load slices.
+pub(crate) fn gang_penalty_raw(
+    assignment: &[usize],
+    node_load: &[ResourceVector],
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    free_admission: bool,
+) -> f64 {
+    evaluate_gang_penalty(assignment, node_load, pods, nodes, groups, free_admission)
 }
 
 #[cfg(test)]
@@ -416,9 +381,13 @@ mod tests {
             node_selector: HashMap::new(),
             affinity_targets: vec![],
             anti_affinity_targets: vec![],
+            affinity_indices: vec![],
+            anti_affinity_indices: vec![],
+            targets_resolved: false,
             group_name: String::new(),
             topology_spread: None,
-            observed: None,
+            usage: None,
+            limits_ram: None,
             gpu_share: None,
             arrival: None,
         }

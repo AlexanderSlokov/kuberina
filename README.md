@@ -47,7 +47,22 @@ cluster does not change until you apply the plan.
 - **DaemonSet overhead.** Before Kuberina plans, it subtracts the DaemonSet requests from
   the allocatable capacity of each node.
 - **Capacity headroom.** The `--headroom` flag keeps a percentage of the capacity of each
-  node free.
+  node free for cluster growth. It does **not** prevent out-of-memory (OOM) kills.
+- **Memory packing modes.** By default, Kuberina packs memory by `requests.ram`
+  (`--pack-memory-by request`). You can also pass `--pack-memory-by` to `kuberina solve`
+  (and `kuberina check`) with `usage-p99`, `usage-peak`, or `limit`:
+  - `request` (default): packs each Pod at `requests.ram`.
+  - `usage-p99` / `usage-peak`: packs each Pod at `max(requests.ram, usage.p99.ram)` or
+    `max(requests.ram, usage.peak.ram)`.
+  - `limit`: packs each Pod at `max(requests.ram, limits.ram)`, or warns and falls back
+    to `requests.ram` when `limits.ram` is absent.
+
+  `kuberina solve` records non-default modes in `metadata.packMemoryBy` in
+  `blueprint.yaml`, and `kuberina check` uses that value automatically unless you pass
+  `--pack-memory-by`. When any workload declares `limits.ram`, `blueprint.yaml` also
+  reports per-node `memoryLimits` (`limits`, `allocatable`, and `overcommitted`), and both
+  `kuberina solve` and `kuberina check` warn when an active node has `limits` above
+  `allocatable`.
 - **Shared GPUs.** A node can declare its GPU devices with `gpuDevices`. A workload can
   declare the share of each device that it needs with `gpuMilli`. Kuberina then checks
   that each Pod fits on real devices. It also checks the GPU total of the node. For
@@ -192,7 +207,7 @@ make engine-build    # needs Rust; writes engine/target/debug/kuberina-engine
 
 ## Run the benchmark
 
-The repository includes *MSC Irina*, a generated cluster of 620 nodes and 2,714 Pods.
+The repository includes *MSC Irina*, a generated cluster of 620 nodes and 2,722 Pods.
 
 To plan the benchmark and verify the result with an HTML heatmap, run these commands:
 

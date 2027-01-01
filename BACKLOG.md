@@ -9,11 +9,10 @@ complete*. When a task is complete, remove it from this file and write the resul
 The sections follow **execution and dependency order**, grouped by the artifact that each
 stage changes:
 
-1. **`v0.6.0` engine speed, constraint completeness, and memory safety (`S-1`, `K-2`,
-   `B-2`, `M-1` to `M-3`, `K-1`):** Build on the `engine/` and `cli/internal/check`
-   packages shipped in `v0.5.0`. Note that **`S-1` must complete before `B-2`**, because
-   `S-1` checks for zero fitness regression against the current MSC Irina dataset before
-   `B-2` adds Pod groups to that dataset.
+1. **`v0.6.0` offline combinatorial solver baselines (`B-4`):** Build on the completed
+   `v0.6.0` engine speed, constraint completeness, and memory safety work (`S-1`, `K-2`,
+   `B-2`, `M-1` to `M-3`, `K-1`) and the `engine/` and `cli/internal/check` packages
+   shipped in `v0.5.0`.
 1. **White paper updates (`docs/references/PAPER.md`):** **Always last. This sequence is a
    rule.** `PAPER.md` reports on the repository as it exists. Complete every code and
    documentation task of a milestone before updating `PAPER.md`.
@@ -22,72 +21,8 @@ stage changes:
 
 ## Stage 1 — `v0.6.0` engine speed, constraint completeness, and memory safety
 
-Complete **`S-1` before `B-2`** so `S-1` verifies exact fitness parity on the current MSC
-Irina dataset before `B-2` regenerates MSC Irina.
-
-### 1A. Engine fitness performance (`engine/src/`)
-
-**ROADMAP:** Phase 2 (`v0.6.0`), *Search speed and quality* ·
-**Evidence:** `docs/references/sessions/2026-11-01-irina-with-affinity.md`
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| S-1 | Convert affinity targets and topology spread groups to integer indices once at load time, and evaluate only the delta that a mutation changes. (**Run before `B-2`.**) | `engine/src/model.rs`, `engine/src/target_resolution.rs`, `engine/src/fitness.rs` | — | MSC Irina seed fitness and final fitness match commit `7da3068` to the last digit in both full-packing and `--headroom 20` modes, and one call of `compute_fitness` takes less than `1 ms` on the FFD seed (down from `12.3 ms`). Recorded in `docs/references/sessions/`. |
-
-### 1B. Topology spread and gang verification (`cli/` + `engine/` + `bench/`)
-
-#### K-2 — Support standard Kubernetes topology keys in `topologySpread`
-
-**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** — ·
-**Found:** 2026-10-31 at commit `c15a04c`
-
-`kuberina convert` copies `topologyKey` verbatim (for example,
-`topology.kubernetes.io/zone`), while `compute_topology_spread_penalty` in
-`engine/src/fitness.rs` recognizes only `"zone"` and `"rack"` and scores `0.00` on all
-other keys. On `cli/testdata/manifests`, both `trainer` replicas land in `az-2` while
-eligible `az-1` stays empty (`maxSkew: 1`, actual skew `2`, reported penalty `0.00`).
-
-**Changes:** `docs/references/ir-v1.md` §3, `cli/internal/` or `engine/src/fitness.rs`,
-`cli/internal/check/`.
-**Done when:**
-- `docs/references/ir-v1.md` lists the accepted `topologyKey` values and how they map to
-  node fields or labels.
-- `kuberina-engine` scores `topology.kubernetes.io/zone` and `kubernetes.io/hostname`
-  correctly, with a regression test on `cli/testdata/manifests`.
-- `kuberina check` reports the actual skew of each `topologySpread` group.
-
-#### B-2 — Add Pod groups (gangs) to the MSC Irina benchmark
-
-**Issue:** [#9](https://github.com/AlexanderSlokov/kuberina/issues/9) ·
-**ROADMAP:** Phase 2 (`v0.6.0`) · **Depends on:** **S-1**
-
-IR v1 supports explicit `groups:` (`min_members`, `colocate`), but
-`bench/gen_irina_testdata.py` generates zero Pod groups (`|G| = 0`). Thus, Gang Repair and
-group Forward Checking are not exercised on MSC Irina.
-
-**Changes:** `bench/gen_irina_testdata.py`, `engine/testdata/irina_*.yaml`,
-`research/testdata/irina_*.yaml`, `cli/internal/check/`.
-**Done when:**
-- `bench/gen_irina_testdata.py` generates large multi-node GPU training gangs, medium
-  co-located single-node gangs (`colocate: true`), and at least one unplaceable gang (when
-  tested under admission) or tight all-or-nothing gang constraint.
-- `kuberina check` (`cli/internal/check/`) verifies gang `min_members`, `colocate`, and
-  group `nodeSelector` rules independently of `kuberina-engine`.
-- A new session record documents the updated MSC Irina baseline fitness and runtime.
-
-### 1C. Memory packing and usage divergence (`cli/` + `engine/`)
-
-**Issues:** [#13](https://github.com/AlexanderSlokov/kuberina/issues/13),
-[#28](https://github.com/AlexanderSlokov/kuberina/issues/28) (decided),
-[#29](https://github.com/AlexanderSlokov/kuberina/issues/29) ·
-**ROADMAP:** Phase 2 (`v0.6.0`), *Memory safety*
-
-| ID | Task | Changes | Depends on | Done when |
-|---|---|---|---|---|
-| M-1 | Add optional `limits` (`ram`) to workload declarations and rename `observed` to `usage` outright with no alias in IR v1. Update `kuberina convert` to emit `limits.ram` from `resources.limits.memory`, and update fixtures that still use `observed`. | `docs/references/ir-v1.md`, `cli/internal/ir/`, `cli/internal/`, `cli/testdata/`, `engine/testdata/` | — | Golden unit tests in `cli/internal/ir/` accept `limits.ram` and `usage`, reject `observed` with an unknown-field error naming `observed`, and `kuberina convert` writes `limits.ram` from Kubernetes manifests. |
-| M-2 | Parse `limits.ram` and `usage` (rejecting `observed`) in `kuberina-engine` and implement `--pack-memory-by request \| usage-p99 \| usage-peak \| limit` (`max(request, selected)` on RAM only; fall back to `request` when `usage` is absent; emit a warning when `limit` is selected for a Pod without `limits.ram`). Report per-node sum of memory `limits` next to `allocatable` and flag overcommitted nodes in `blueprint.yaml`. Update `--headroom` `--help` text to state that it reserves capacity for growth and does not prevent OOM kills. | `engine/src/parser.rs`, `engine/src/model.rs`, `engine/src/main.rs`, `engine/src/blueprint_yaml.rs`, `engine/tests/` | M-1 | Without `--pack-memory-by`, MSC Irina FFD seed fitness matches `1,587,653.1260` (full packing) and `2,311,466.1293` (`--headroom 20`) to the last digit; on one 64 GiB node with 16 Pods (`request: 4Gi`, `limit: 8Gi`), `request` places 16 Pods and `limit` places 8; `usage-p99` and `usage-peak` fall back to `request` when `usage` is absent; and `blueprint.yaml` reports per-node memory-limit sums and overcommitted status. |
-| M-3 | Forward `--pack-memory-by` in `kuberina solve` and verify per-Pod packed memory and per-node memory-limit overcommit independently in `cli/internal/check` (`kuberina check`). Update `README.md` for `--pack-memory-by` and `--headroom`, and record the fixture and MSC Irina checks in `docs/references/sessions/` (closes [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/`, `cli/internal/solve/`, `cli/cmd/kuberina/`, `README.md`, `docs/references/sessions/` | M-2 | `kuberina check` reports the exact same per-Pod packed memory and overcommitted nodes as `kuberina-engine` with zero shared code, `README.md` and `docs/references/ir-v1.md` document `limits`, `usage`, `--pack-memory-by`, and `--headroom`, and a session record documents the runs. |
-| K-1 | Display per-node divergence between declared `requests` and recorded `usage` alongside the utilization heatmap in `kuberina check --html` ([#13](https://github.com/AlexanderSlokov/kuberina/issues/13), [#29](https://github.com/AlexanderSlokov/kuberina/issues/29)). | `cli/internal/check/` | M-3 | `kuberina check --html` displays per-node divergence between `requests` and `usage`, and an absent `usage` block leaves all outputs unchanged. |
+`S-1`, `K-2`, `B-2`, `M-1` to `M-3`, and `K-1` are complete. The remaining Stage 1 task is
+`B-4` on the gang-enabled MSC Irina and Alibaba snapshots.
 
 ### 1D. Offline combinatorial solver baselines (`bench/`)
 

@@ -174,3 +174,66 @@ func TestLocateEngineFollowsPrecedenceOrder(t *testing.T) {
 		t.Fatal("expected error when no engine candidate exists")
 	}
 }
+
+func TestBuildEngineArgsAndVerifyUsePackMemoryBy(t *testing.T) {
+	dir := t.TempDir()
+	infra := filepath.Join(dir, "infra.yaml")
+	wl := filepath.Join(dir, "workloads.yaml")
+	out := filepath.Join(dir, "blueprint.yaml")
+	if err := os.WriteFile(infra, []byte(solveInfraYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wlP99 := `apiVersion: kuberina.io/v1
+kind: Workloads
+namespaces:
+  app:
+    - name: web
+      replicas: 1
+      requests: { cpu: 4, ram: 8Gi }
+      usage:
+        p99: { ram: 20Gi }
+`
+	if err := os.WriteFile(wl, []byte(wlP99), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := BuildEngineArgs(Options{
+		InfraPath: infra, WorkloadsPath: wl, OutPath: out, PackMemoryBy: "usage-p99",
+	})
+	if got := argValue(args, "--pack-memory-by"); got != "usage-p99" {
+		t.Fatalf("BuildEngineArgs --pack-memory-by = %q, want usage-p99", got)
+	}
+
+	fake := &FakeEngineRunner{BlueprintYAML: validBlueprintYAML, ExitCode: 0}
+	var stdout, stderr bytes.Buffer
+	code, err := Execute(
+		Options{InfraPath: infra, WorkloadsPath: wl, OutPath: out, PackMemoryBy: "usage-p99", NoColor: true},
+		"/fake/kuberina-engine", fake, &stdout, &stderr, termstyle.Palette{},
+	)
+	if err == nil || code == 0 {
+		t.Fatalf("expected RAM overflow under usage-p99 (20Gi > 16Gi), got code=%d err=%v", code, err)
+	}
+	if !strings.Contains(stdout.String(), "RAM: 4.00 over capacity") {
+		t.Fatalf("expected RAM overflow in check output, got:\n%s", stdout.String())
+	}
+}
+
+func TestExecuteRejectsInvalidPackMemoryBy(t *testing.T) {
+	infra, wl, out := writeSolveFixtures(t)
+	fake := &FakeEngineRunner{BlueprintYAML: validBlueprintYAML, ExitCode: 0}
+	var stdout, stderr bytes.Buffer
+	code, err := Execute(
+		Options{InfraPath: infra, WorkloadsPath: wl, OutPath: out, PackMemoryBy: "bogus"},
+		"/fake/kuberina-engine", fake, &stdout, &stderr, termstyle.Palette{},
+	)
+	if err == nil || code != 1 {
+		t.Fatalf("got code=%d err=%v; want 1, error", code, err)
+	}
+	for _, token := range []string{"bogus", "request", "usage-p99", "usage-peak", "limit"} {
+		if !strings.Contains(err.Error(), token) {
+			t.Fatalf("error %q missing %q", err.Error(), token)
+		}
+	}
+	if len(fake.RecordedArgs) != 0 {
+		t.Fatalf("engine should not run on invalid PackMemoryBy, got args=%v", fake.RecordedArgs)
+	}
+}

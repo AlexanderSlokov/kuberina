@@ -12,6 +12,18 @@ import (
 //
 //	report, err := check.EvaluateFiles("infra.yaml", "workloads.yaml", "blueprint.yaml")
 func EvaluateFiles(infraPath, workloadsPath, blueprintPath string) (*Report, error) {
+	return EvaluateFilesWithOptions(infraPath, workloadsPath, blueprintPath, CheckOptions{})
+}
+
+// EvaluateFilesWithOptions loads inputs from disk and verifies constraints using opts.
+//
+// Example:
+//
+//	report, err := check.EvaluateFilesWithOptions("infra.yaml", "workloads.yaml", "blueprint.yaml", check.CheckOptions{PackMemoryBy: "limit"})
+func EvaluateFilesWithOptions(
+	infraPath, workloadsPath, blueprintPath string,
+	opts CheckOptions,
+) (*Report, error) {
 	infra, err := ir.LoadInfrastructure(infraPath)
 	if err != nil {
 		return nil, err
@@ -24,7 +36,7 @@ func EvaluateFiles(infraPath, workloadsPath, blueprintPath string) (*Report, err
 	if err != nil {
 		return nil, err
 	}
-	return Evaluate(infra, workloads, blueprint)
+	return EvaluateWithOptions(infra, workloads, blueprint, opts)
 }
 
 // Evaluate checks all hard and soft constraints of blueprint against infra and workloads.
@@ -33,6 +45,20 @@ func EvaluateFiles(infraPath, workloadsPath, blueprintPath string) (*Report, err
 //
 //	report, err := check.Evaluate(infra, workloads, blueprint)
 func Evaluate(infra *ir.Infrastructure, workloads *ir.Workloads, blueprint *ir.Blueprint) (*Report, error) {
+	return EvaluateWithOptions(infra, workloads, blueprint, CheckOptions{})
+}
+
+// EvaluateWithOptions checks all constraints of blueprint against infra and workloads using opts.
+//
+// Example:
+//
+//	report, err := check.EvaluateWithOptions(infra, workloads, blueprint, check.CheckOptions{PackMemoryBy: "usage-p99"})
+func EvaluateWithOptions(
+	infra *ir.Infrastructure,
+	workloads *ir.Workloads,
+	blueprint *ir.Blueprint,
+	opts CheckOptions,
+) (*Report, error) {
 	nodes := PreDeductDaemonSets(infra.Nodes, infra.DaemonSets)
 	pods, err := UnrollWorkloads(workloads)
 	if err != nil {
@@ -41,55 +67,154 @@ func Evaluate(infra *ir.Infrastructure, workloads *ir.Workloads, blueprint *ir.B
 	if err := ResolveTargets(pods); err != nil {
 		return nil, err
 	}
-	return evaluatePrepared(nodes, pods, blueprint)
+	groups, err := ResolveGroups(pods, workloads.Groups)
+	if err != nil {
+		return nil, err
+	}
+	return evaluatePrepared(nodes, pods, groups, blueprint, opts)
 }
 
-func evaluatePrepared(nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.Blueprint) (*Report, error) {
-	nodeMap := indexNodesByName(nodes)
-	podMap := indexPodsByID(pods)
-	nodeLoads := initNodeLoads(nodes)
+type evaluatedSnapshot struct {
+	nodes              []EffectiveNode
+	pods               []UnrolledPod
+	groups             []ResolvedGroup
+	blueprint          *ir.Blueprint
+	nodeLoads          map[string]*NodeLoad
+	packMode           string
+	memLimits          map[string]ir.NodeMemoryLimits
+	overcommitted      []string
+	memoryWarnings     []string
+	selectorViolations int
+	unassigned         int
+	gpuViolations      []string
+	problems           []string
+	inOrder            []InOrderViolation
+	spreads            []TopologySpreadGroup
+	placedGPU          float64
+	capGPU             float64
+}
 
-	selectorViolations, unassigned := accumulateLoads(blueprint.Solution, podMap, nodeMap, nodeLoads)
-	overflow := computeCapacityOverflow(nodes, nodeLoads)
+type loadAccumulator struct {
+	podMap             map[string]UnrolledPod
+	nodeMap            map[string]EffectiveNode
+	nodeLoads          map[string]*NodeLoad
+	packMode           string
+	selectorViolations int
+	unassigned         int
+	memoryWarnings     []string
+}
+
+func evaluatePrepared(
+	nodes []EffectiveNode, pods []UnrolledPod, groups []ResolvedGroup,
+	blueprint *ir.Blueprint, opts CheckOptions,
+) (*Report, error) {
+	packMode, err := ResolvePackMemoryBy(opts.PackMemoryBy, blueprint.Metadata.PackMemoryBy)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := collectEvaluatedSnapshot(nodes, pods, groups, blueprint, packMode)
+	if err != nil {
+		return nil, err
+	}
+	report := buildReport(snap)
+	report.HasUsage, report.ClusterDivergence, report.NodeDivergence = ComputeDivergence(
+		nodes, pods, blueprint.Solution,
+	)
+	return report, nil
+}
+
+func collectEvaluatedSnapshot(
+	nodes []EffectiveNode, pods []UnrolledPod, groups []ResolvedGroup,
+	blueprint *ir.Blueprint, packMode string,
+) (evaluatedSnapshot, error) {
+	nodeLoads := initNodeLoads(nodes)
+	selViol, unass, memWarns := accumulateLoads(
+		blueprint.Solution, indexPodsByID(pods), indexNodesByName(nodes), nodeLoads, packMode,
+	)
+	gpuViol, inOrder, spreads, err := evaluateNodeAndOrderChecks(nodes, pods, blueprint, packMode)
+	if err != nil {
+		return evaluatedSnapshot{}, err
+	}
+	snap := evaluatedSnapshot{
+		nodes: nodes, pods: pods, groups: groups, blueprint: blueprint, nodeLoads: nodeLoads,
+		packMode: packMode, memoryWarnings: memWarns, selectorViolations: selViol,
+		unassigned: unass, gpuViolations: gpuViol, inOrder: inOrder, spreads: spreads,
+	}
+	attachLimitAndGPUStats(&snap)
+	return snap, nil
+}
+
+func attachLimitAndGPUStats(snap *evaluatedSnapshot) {
+	memLimits, overcommitted, limitProbs := EvaluateMemoryLimits(
+		snap.nodes, snap.pods, snap.blueprint.Solution, snap.blueprint.MemoryLimits,
+	)
+	snap.memLimits = memLimits
+	snap.overcommitted = overcommitted
+	snap.problems = append(PlacementProblems(snap.pods, snap.blueprint.Solution, snap.blueprint.Unplaced), limitProbs...)
+	snap.placedGPU, snap.capGPU = GPUAllocation(snap.nodes, snap.pods, snap.blueprint.Solution)
+}
+
+func evaluateNodeAndOrderChecks(
+	nodes []EffectiveNode, pods []UnrolledPod, blueprint *ir.Blueprint, packMode string,
+) ([]string, []InOrderViolation, []TopologySpreadGroup, error) {
 	gpuViolations, err := DeviceViolations(nodes, pods, blueprint.Solution)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	inOrder, err := checkAdmissionInOrder(blueprint, nodes, pods)
+	inOrder, err := checkAdmissionInOrder(blueprint, nodes, pods, packMode)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	placedGPU, capGPU := GPUAllocation(nodes, pods, blueprint.Solution)
+	spreads, err := EvaluateTopologySpread(nodes, pods, blueprint.Solution)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return gpuViolations, inOrder, spreads, nil
+}
 
-	return &Report{
-		TotalNodes:          len(nodes),
-		ActiveNodes:         countActiveNodes(nodeLoads),
-		PlacedPods:          len(blueprint.Solution),
-		UnplacedPods:        len(blueprint.Unplaced),
-		SelectorViolations:  selectorViolations,
-		CapacityOverflow:    overflow,
-		GPUDeviceViolations: gpuViolations,
-		UnassignedPods:      unassigned,
-		AffinityViolations:  CountAffinityViolations(pods, blueprint.Solution),
-		PlacementProblems:   PlacementProblems(pods, blueprint.Solution, blueprint.Unplaced),
-		AdmissionMode:       blueprint.Metadata.Admission,
-		GPUPlaced:           placedGPU,
-		GPUCapacity:         capGPU,
-		InOrderViolations:   inOrder,
-		Nodes:               nodes,
-		NodeLoads:           nodeLoads,
-	}, nil
+func buildReport(snap evaluatedSnapshot) *Report {
+	report := &Report{
+		TotalNodes:    len(snap.nodes),
+		ActiveNodes:   countActiveNodes(snap.nodeLoads),
+		PlacedPods:    len(snap.blueprint.Solution),
+		UnplacedPods:  len(snap.blueprint.Unplaced),
+		AdmissionMode: snap.blueprint.Metadata.Admission,
+		PackMemoryBy:  snap.packMode,
+		Nodes:         snap.nodes,
+		NodeLoads:     snap.nodeLoads,
+	}
+	attachConstraintResults(report, snap)
+	attachMemoryAndOrder(report, snap)
+	return report
+}
+
+func attachConstraintResults(report *Report, snap evaluatedSnapshot) {
+	report.SelectorViolations = snap.selectorViolations
+	report.CapacityOverflow = computeCapacityOverflow(snap.nodes, snap.nodeLoads)
+	report.GPUDeviceViolations = snap.gpuViolations
+	report.UnassignedPods = snap.unassigned
+	report.AffinityViolations = CountAffinityViolations(snap.pods, snap.blueprint.Solution)
+	report.TopologySpreads = snap.spreads
+	report.PlacementProblems = snap.problems
+	report.GangViolations = VerifyGangs(snap.groups, snap.nodes, snap.blueprint.Solution, snap.blueprint.Metadata.Admission)
+}
+
+func attachMemoryAndOrder(report *Report, snap evaluatedSnapshot) {
+	report.MemoryLimits = snap.memLimits
+	report.OvercommittedNodes = snap.overcommitted
+	report.MemoryWarnings = snap.memoryWarnings
+	report.GPUPlaced = snap.placedGPU
+	report.GPUCapacity = snap.capGPU
+	report.InOrderViolations = snap.inOrder
 }
 
 func checkAdmissionInOrder(
-	blueprint *ir.Blueprint,
-	nodes []EffectiveNode,
-	pods []UnrolledPod,
+	blueprint *ir.Blueprint, nodes []EffectiveNode, pods []UnrolledPod, packMode string,
 ) ([]InOrderViolation, error) {
 	if blueprint.Metadata.Admission != "in-order" {
 		return nil, nil
 	}
-	return InOrderViolations(nodes, pods, blueprint.Solution, blueprint.Unplaced)
+	return InOrderViolationsForMode(nodes, pods, blueprint.Solution, blueprint.Unplaced, packMode)
 }
 
 func indexNodesByName(nodes []EffectiveNode) map[string]EffectiveNode {
@@ -117,39 +242,47 @@ func initNodeLoads(nodes []EffectiveNode) map[string]*NodeLoad {
 }
 
 func accumulateLoads(
-	solution map[string]string,
-	podMap map[string]UnrolledPod,
-	nodeMap map[string]EffectiveNode,
-	nodeLoads map[string]*NodeLoad,
-) (int, int) {
-	selectorViolations := 0
-	unassigned := 0
+	solution map[string]string, podMap map[string]UnrolledPod,
+	nodeMap map[string]EffectiveNode, nodeLoads map[string]*NodeLoad, packMode string,
+) (int, int, []string) {
+	acc := &loadAccumulator{podMap: podMap, nodeMap: nodeMap, nodeLoads: nodeLoads, packMode: packMode}
 	podIDs := mapKeys(solution)
 	sort.Strings(podIDs)
 	for _, podID := range podIDs {
-		pod, ok := podMap[podID]
-		if !ok {
-			continue
-		}
-		nodeName := solution[podID]
-		node, exists := nodeMap[nodeName]
-		if !exists {
-			unassigned++
-			continue
-		}
-		addPodToNode(nodeLoads[nodeName], pod)
-		if !labelsMatchSelector(node.Labels, pod.NodeSelector) {
-			selectorViolations++
-		}
+		acc.addPlacement(podID, solution[podID])
 	}
-	return selectorViolations, unassigned
+	return acc.selectorViolations, acc.unassigned, acc.memoryWarnings
 }
 
-func addPodToNode(load *NodeLoad, pod UnrolledPod) {
+func (a *loadAccumulator) addPlacement(podID, nodeName string) {
+	pod, ok := a.podMap[podID]
+	if !ok {
+		return
+	}
+	node, exists := a.nodeMap[nodeName]
+	if !exists {
+		a.unassigned++
+		return
+	}
+	if warn := addPodToNode(a.nodeLoads[nodeName], pod, a.packMode); warn != "" {
+		a.memoryWarnings = append(a.memoryWarnings, warn)
+	}
+	if !labelsMatchSelector(node.Labels, pod.NodeSelector) {
+		a.selectorViolations++
+	}
+}
+
+func addPodToNode(load *NodeLoad, pod UnrolledPod, packMode string) string {
 	load.Pods = append(load.Pods, pod.Identity)
+	ram, warning := PackedRAM(pod, packMode)
 	for d := ir.Dimension(0); d < ir.DimCount; d++ {
+		if d == ir.DimRAM {
+			load.Used[d] += ram
+			continue
+		}
 		load.Used[d] += pod.Requests[d]
 	}
+	return warning
 }
 
 func computeCapacityOverflow(nodes []EffectiveNode, nodeLoads map[string]*NodeLoad) ir.Vector8D {

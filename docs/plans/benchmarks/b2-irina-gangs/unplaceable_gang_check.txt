@@ -1,0 +1,105 @@
+Mandatory_mode
+Loaded 1 nodes, 0 DaemonSets, 3 Pods, 1 groups
+Timing: load 0.01 s
+Phase 1 (FFD): seed fitness = 1560018.0000
+Timing: Phase 1 0.00 s
+[2KGen    0/500 | best=1560018.0000 | stale=1   | ░░░░░░░░░░░░░░░░░░░░ 0%
+[2K  [Scorecard] Cap: 1040000 | Sel: 0 | Gang: 520000
+[2K              Frag: 8.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   10/500 | best=1560018.0000 | stale=11  | ░░░░░░░░░░░░░░░░░░░░ 2%
+[2K  [Scorecard] Cap: 1040000 | Sel: 0 | Gang: 520000
+[2K              Frag: 8.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   20/500 | best=1560018.0000 | stale=21  | ░░░░░░░░░░░░░░░░░░░░ 4%
+[2K  [Scorecard] Cap: 1040000 | Sel: 0 | Gang: 520000
+[2K              Frag: 8.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   30/500 | best=1560018.0000 | stale=31  | █░░░░░░░░░░░░░░░░░░░ 6%
+[2K  [Scorecard] Cap: 1040000 | Sel: 0 | Gang: 520000
+[2K              Frag: 8.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   40/500 | best=1560018.0000 | stale=41  | █░░░░░░░░░░░░░░░░░░░ 8%
+[2K  [Scorecard] Cap: 1040000 | Sel: 0 | Gang: 520000
+[2K              Frag: 8.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+Early stop at generation 49 (gain under 0.0100% for 50 gens)
+Phase 2 (GA): converged at generation 50 of 500 (relative gain below 0.0100% for 50 generations)
+Timing: Phase 2 (GA) 0.23 s
+Fitness: 1560018.0000 (0.25s)
+
+Kuberina attempted the following placement:
+
+  + n0  (CPU 8.00/4.00 [200%], RAM 8.00/16.00 GiB [50%])
+      + ai/trainer-0000
+      + ai/trainer-0001
+      + core/small-0
+
+
+Error: Cannot place all 3 Pods on the given 1 node.
+  ! cpu: needs 4.00 more cores than available
+  ! groups: one or more Pod groups did not meet min_members or colocate rules
+
+─────────────────────────────────────────────────────────────────────────────
+
+Wrote failed assignment for inspection to: /tmp/unplaceable_req_bp.yaml
+
+Do not deploy this file ("kuberina render" will reject it). Add nodes or lower Pod requests.
+Kuberina checked the blueprint:
+  + 3 Pods placed on 1 of 1 node.
+  ! CPU: 4.00 over capacity
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check failed: hard constraint violations found.
+kuberina: blueprint failed constraint check
+Free_admission_mode
+Loaded 1 nodes, 0 DaemonSets, 3 Pods, 1 groups
+Timing: load 0.01 s
+Unplaced-Pod weights: 60.0000 per Pod, 0.0000 per GPU
+Phase 1 (FFD): seed fitness = 146.0000
+Timing: Phase 1 0.00 s
+[2KGen    0/500 | best=146.0000 | stale=1   | ░░░░░░░░░░░░░░░░░░░░ 0%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 16.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   10/500 | best=146.0000 | stale=11  | ░░░░░░░░░░░░░░░░░░░░ 2%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 16.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   20/500 | best=146.0000 | stale=21  | ░░░░░░░░░░░░░░░░░░░░ 4%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 16.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   30/500 | best=146.0000 | stale=31  | █░░░░░░░░░░░░░░░░░░░ 6%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 16.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+[4A[2KGen   40/500 | best=146.0000 | stale=41  | █░░░░░░░░░░░░░░░░░░░ 8%
+[2K  [Scorecard] Cap: 0 | Sel: 0 | Gang: 0
+[2K              Frag: 16.00 | Aff: 0 | Var: 0.0000
+[2K  [Nodes] Active: 1 / 1
+Early stop at generation 49 (gain under 0.0100% for 50 gens)
+Phase 2 (GA): converged at generation 50 of 500 (relative gain below 0.0100% for 50 generations)
+Timing: Phase 2 (GA) 0.21 s
+Fitness: 146.0000 (0.24s)
+
+Kuberina calculated the following placement:
+
+  + n0  (CPU 2.00/4.00 [50%], RAM 2.00/16.00 GiB [12%])
+      + core/small-0
+
+
+Blueprint: 1 Pod placed, 2 unplaced (admission: free), 1 of 1 node used.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the partial blueprint to: /tmp/unplaceable_free_bp.yaml
+
+Note: 2 Pods are listed under "unplaced:". "kuberina render" rejects partial blueprints.
+Kuberina checked the blueprint:
+  + 1 Pod placed, 2 unplaced (admission: free), 1 of 1 node used.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.

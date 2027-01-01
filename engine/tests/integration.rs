@@ -452,7 +452,7 @@ fn irina_ffd_seed_fitness_matches_recorded_baseline() {
     assert!(
         run_full
             .stderr
-            .contains("Phase 1 (FFD): seed fitness = 1587653.1260"),
+            .contains("Phase 1 (FFD): seed fitness = 1586736.1301"),
         "{}",
         run_full.stderr
     );
@@ -467,7 +467,7 @@ fn irina_ffd_seed_fitness_matches_recorded_baseline() {
     assert!(
         run_hr
             .stderr
-            .contains("Phase 1 (FFD): seed fitness = 2311466.1293"),
+            .contains("Phase 1 (FFD): seed fitness = 2310582.1310"),
         "{}",
         run_hr.stderr
     );

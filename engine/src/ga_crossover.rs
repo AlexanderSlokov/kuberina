@@ -10,7 +10,8 @@ use rand::Rng;
 use rand::rngs::StdRng;
 
 use crate::ga_mutation::place_on_fitting_node;
-use crate::model::{Blueprint, Node, Pod, UNPLACED};
+use crate::gangs::{colocate_group_index, crossover_colocate_group};
+use crate::model::{Blueprint, Node, Pod, PodGroup, UNPLACED};
 use crate::packing::Packing;
 
 /// Breed one child from `p1` and `p2` while keeping feasible parents within capacity.
@@ -35,12 +36,16 @@ use crate::packing::Packing;
 /// let pods = vec![
 ///     Pod { name: "p1".into(), namespace: "ns".into(), requests: ResourceVector::new(3.0, 1.0, 0.0),
 ///           tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![],
-///           anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///           observed: None, gpu_share: None, arrival: None },
+///           anti_affinity_targets: vec![], affinity_indices: vec![],
+///           anti_affinity_indices: vec![], targets_resolved: false,
+///           group_name: String::new(), topology_spread: None,
+///           usage: None, limits_ram: None, gpu_share: None, arrival: None },
 ///     Pod { name: "p2".into(), namespace: "ns".into(), requests: ResourceVector::new(3.0, 1.0, 0.0),
 ///           tolerations: vec![], node_selector: HashMap::new(), affinity_targets: vec![],
-///           anti_affinity_targets: vec![], group_name: String::new(), topology_spread: None,
-///           observed: None, gpu_share: None, arrival: None },
+///           anti_affinity_targets: vec![], affinity_indices: vec![],
+///           anti_affinity_indices: vec![], targets_resolved: false,
+///           group_name: String::new(), topology_spread: None,
+///           usage: None, limits_ram: None, gpu_share: None, arrival: None },
 /// ];
 /// let p1 = Blueprint { assignment: vec![0, 1], fitness: 0.0, node_load: vec![], scorecard: Default::default() };
 /// let p2 = Blueprint { assignment: vec![1, 0], fitness: 0.0, node_load: vec![], scorecard: Default::default() };
@@ -56,11 +61,72 @@ pub fn crossover_within_capacity(
     nodes: &[Node],
     rng: &mut StdRng,
 ) -> Blueprint {
+    crossover_within_capacity_with_groups(free_admission, p1, p2, pods, nodes, &[], rng)
+}
+
+/// Breed one child from `p1` and `p2`, keeping feasible parents within capacity and
+/// crossing over `colocate: true` groups atomically.
+///
+/// ```ignore
+/// let child = crossover_within_capacity_with_groups(false, &p1, &p2, &pods, &nodes, &groups, &mut rng);
+/// ```
+pub fn crossover_within_capacity_with_groups(
+    free_admission: bool,
+    p1: &Blueprint,
+    p2: &Blueprint,
+    pods: &[Pod],
+    nodes: &[Node],
+    groups: &[PodGroup],
+    rng: &mut StdRng,
+) -> Blueprint {
     let mut packing = Packing::new(pods, nodes);
-    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment);
-    for pod_idx in differing {
+    let colocate_of = colocate_group_index(pods.len(), groups);
+    crossover_colocate_groups(&mut packing, free_admission, groups, p1, p2, rng);
+    let differing = place_agreed_genes(&mut packing, &p1.assignment, &p2.assignment, &colocate_of);
+    resolve_differing_genes(&mut packing, free_admission, &differing, p1, p2, rng);
+    blueprint_of(packing.into_assignment())
+}
+
+fn blueprint_of(assignment: Vec<usize>) -> Blueprint {
+    Blueprint {
+        assignment,
+        fitness: 0.0,
+        node_load: Vec::new(),
+        scorecard: Default::default(),
+    }
+}
+
+fn crossover_colocate_groups(
+    packing: &mut Packing,
+    free_admission: bool,
+    groups: &[PodGroup],
+    p1: &Blueprint,
+    p2: &Blueprint,
+    rng: &mut StdRng,
+) {
+    for group in groups.iter().filter(|g| g.colocate) {
+        crossover_colocate_group(
+            packing,
+            free_admission,
+            group,
+            &p1.assignment,
+            &p2.assignment,
+            rng,
+        );
+    }
+}
+
+fn resolve_differing_genes(
+    packing: &mut Packing,
+    free_admission: bool,
+    differing: &[usize],
+    p1: &Blueprint,
+    p2: &Blueprint,
+    rng: &mut StdRng,
+) {
+    for &pod_idx in differing {
         resolve_differing_gene(
-            &mut packing,
+            packing,
             free_admission,
             pod_idx,
             p1.assignment[pod_idx],
@@ -68,18 +134,20 @@ pub fn crossover_within_capacity(
             rng,
         );
     }
-    Blueprint {
-        assignment: packing.into_assignment(),
-        fitness: 0.0,
-        node_load: Vec::new(),
-        scorecard: Default::default(),
-    }
 }
 
 /// Place genes where `a == b` (when feasible) and return indices where `a != b`.
-fn place_agreed_genes(packing: &mut Packing, a: &[usize], b: &[usize]) -> Vec<usize> {
+fn place_agreed_genes(
+    packing: &mut Packing,
+    a: &[usize],
+    b: &[usize],
+    colocate_of: &[Option<usize>],
+) -> Vec<usize> {
     let mut differing = Vec::new();
     for (pod_idx, (&na, &nb)) in a.iter().zip(b.iter()).enumerate() {
+        if colocate_of[pod_idx].is_some() {
+            continue;
+        }
         if na != nb {
             differing.push(pod_idx);
         } else if na != UNPLACED && packing.fits(pod_idx, na) {

@@ -134,3 +134,38 @@ func TestLoadBlueprintAcceptsAdmissionMetadataWithNothingUnplaced(t *testing.T) 
 		t.Fatalf("a plan that declined nothing is a full plan: %v", err)
 	}
 }
+
+func TestLimitsZeroAndOmissionRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workloads.yaml")
+	doc := NewWorkloads()
+	doc.Namespaces["ai"] = []Pod{
+		{Name: "zero-limit", Limits: &Limits{RAM: 0, HasRAM: true}},
+		{Name: "empty-limit", Limits: &Limits{}},
+		{Name: "nil-limit"},
+		{Name: "with-usage", Limits: &Limits{RAM: 64, HasRAM: true}, Usage: &Usage{Window: "24h"}},
+	}
+	if err := Write(path, doc); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(raw), "ram: 0") || !strings.Contains(string(raw), "usage:") {
+		t.Fatalf("expected ram: 0 and usage: in output:\n%s", raw)
+	}
+	loaded, err := LoadWorkloads(path)
+	if err != nil {
+		t.Fatalf("LoadWorkloads: %v", err)
+	}
+	pods := loaded.Namespaces["ai"]
+	if pods[0].Limits == nil || !pods[0].Limits.HasRAM || pods[0].Limits.RAM != 0 {
+		t.Fatalf("zero-limit round-trip failed: %+v", pods[0].Limits)
+	}
+	if pods[1].Limits != nil || pods[2].Limits != nil {
+		t.Fatalf("unset limits must be omitted, got %+v and %+v", pods[1].Limits, pods[2].Limits)
+	}
+	if pods[3].Limits == nil || !pods[3].Limits.HasRAM || pods[3].Limits.RAM != 64 {
+		t.Fatalf("with-usage limits failed: %+v", pods[3].Limits)
+	}
+}

@@ -4,7 +4,13 @@
 // engine/src/parser.rs holds the Rust types. Every field here must match the specification.
 package ir
 
-import "math"
+import (
+	"fmt"
+	"math"
+
+	"github.com/AlexanderSlokov/kuberina/cli/internal/quantity"
+	"gopkg.in/yaml.v3"
+)
 
 const (
 	// APIVersion every document Kuberina writes carries.
@@ -185,13 +191,14 @@ type Pod struct {
 	Name           string            `yaml:"name"`
 	Replicas       int               `yaml:"replicas,omitempty"`
 	Requests       Resources         `yaml:"requests,omitempty"`
+	Limits         *Limits           `yaml:"limits,omitempty"`
 	NodeSelector   map[string]string `yaml:"nodeSelector,omitempty"`
 	Tolerations    []Toleration      `yaml:"tolerations,omitempty"`
 	Affinity       []string          `yaml:"affinity,omitempty"`
 	AntiAffinity   []string          `yaml:"antiAffinity,omitempty"`
 	TopologySpread *TopologySpread   `yaml:"topologySpread,omitempty"`
 	Gang           string            `yaml:"gang,omitempty"`
-	Observed       *Observed         `yaml:"observed,omitempty"`
+	Usage          *Usage            `yaml:"usage,omitempty"`
 	// GPUMilli is the milli-GPU needed on each of Requests.GPU devices (ir-v1.md §3.4).
 	// Zero means whole devices.
 	GPUMilli int `yaml:"gpuMilli,omitempty"`
@@ -220,8 +227,79 @@ type Group struct {
 	NodeSelector map[string]string `yaml:"nodeSelector,omitempty"`
 }
 
-// Observed is optional steady-state usage. Recorded, not yet packed against.
-type Observed struct {
+// Limits holds optional resource limits on a workload declaration (ir-v1.md §3).
+type Limits struct {
+	RAM    float64
+	HasRAM bool
+}
+
+// IsZero reports whether l sets no limits so yaml omitempty omits an empty block.
+//
+// Example:
+//
+//	var l ir.Limits // l.IsZero() == true
+func (l Limits) IsZero() bool {
+	return !l.HasRAM
+}
+
+// MarshalYAML emits ram when HasRAM is true so explicit ram: 0 stays in the output.
+//
+// Example:
+//
+//	out, err := yaml.Marshal(&ir.Pod{Name: "p", Limits: &ir.Limits{RAM: 0, HasRAM: true}})
+func (l Limits) MarshalYAML() (interface{}, error) {
+	if !l.HasRAM {
+		return nil, nil
+	}
+	return struct {
+		RAM float64 `yaml:"ram"`
+	}{RAM: l.RAM}, nil
+}
+
+// UnmarshalYAML decodes an IR v1 limits block, enforcing closed keys and tracking ram presence.
+//
+// Example:
+//
+//	var l ir.Limits
+//	err := yaml.Unmarshal([]byte("ram: 64Gi\n"), &l)
+func (l *Limits) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == 0 || node.Tag == "!!null" {
+		*l = Limits{}
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("limits block has kind %v; expected a YAML mapping", node.Kind)
+	}
+	*l = Limits{}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if err := l.decodeField(node.Content[i].Value, node.Content[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *Limits) decodeField(key string, val *yaml.Node) error {
+	if key != "ram" {
+		return fmt.Errorf("unknown limits field %q; expected ram", key)
+	}
+	if val.Kind == 0 || val.Tag == "!!null" {
+		return nil
+	}
+	if val.Kind != yaml.ScalarNode {
+		return fmt.Errorf("limits field %q has kind %v; expected a number or quantity string", "ram", val.Kind)
+	}
+	parsed, err := quantity.IRMemory(val.Value)
+	if err != nil {
+		return err
+	}
+	l.RAM = parsed
+	l.HasRAM = true
+	return nil
+}
+
+// Usage holds optional steady-state resource usage for a workload declaration.
+type Usage struct {
 	Window                  string     `yaml:"window,omitempty"`
 	P50                     *Resources `yaml:"p50,omitempty"`
 	P95                     *Resources `yaml:"p95,omitempty"`
@@ -238,7 +316,8 @@ type Blueprint struct {
 	Solution   map[string]string `yaml:"solution"`
 	// Unplaced lists the Pods left unplaced under admission (ir-v1.md §4.1).
 	// kuberina render rejects a blueprint with unplaced Pods.
-	Unplaced []string `yaml:"unplaced,omitempty"`
+	Unplaced     []string                    `yaml:"unplaced,omitempty"`
+	MemoryLimits map[string]NodeMemoryLimits `yaml:"memoryLimits,omitempty"`
 }
 
 type BlueprintMetadata struct {
@@ -246,8 +325,16 @@ type BlueprintMetadata struct {
 	Pods        int  `yaml:"pods"`
 	ActiveNodes int  `yaml:"activeNodes"`
 	// Admission is "in-order" or "free" when Pods could be declined; Unplaced counts them.
-	Admission string `yaml:"admission,omitempty"`
-	Unplaced  int    `yaml:"unplaced,omitempty"`
+	Admission    string `yaml:"admission,omitempty"`
+	Unplaced     int    `yaml:"unplaced,omitempty"`
+	PackMemoryBy string `yaml:"packMemoryBy,omitempty"`
+}
+
+// NodeMemoryLimits records per-node Pod memory limits against allocatable RAM.
+type NodeMemoryLimits struct {
+	Limits        float64 `yaml:"limits"`
+	Allocatable   float64 `yaml:"allocatable"`
+	Overcommitted bool    `yaml:"overcommitted"`
 }
 
 // NewInfrastructure returns an Infrastructure with its header already set.
