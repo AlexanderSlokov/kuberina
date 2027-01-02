@@ -1,0 +1,7 @@
+Kuberina checked the blueprint:
+  + 8189 Pods placed, 2674 unplaced (admission: free), 1213 of 1213 nodes used.
+  GPU Allocation: 6006.38 of 6212 GPUs (96.69%)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Check passed: 0 hard constraint violations.

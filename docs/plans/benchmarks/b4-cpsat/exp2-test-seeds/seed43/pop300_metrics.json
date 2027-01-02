@@ -1,0 +1,344 @@
+{
+  "mode": "pop",
+  "subproblem_outcomes": [
+    {
+      "label": "part-0",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 246,
+      "unplaced_pods": 92,
+      "wall_seconds": 28.1503,
+      "build_seconds": 1.202,
+      "mip_gap_pct": 7.9537
+    },
+    {
+      "label": "part-1",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 243,
+      "unplaced_pods": 95,
+      "wall_seconds": 28.2738,
+      "build_seconds": 1.0718,
+      "mip_gap_pct": 5.504
+    },
+    {
+      "label": "part-2",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 230,
+      "unplaced_pods": 108,
+      "wall_seconds": 28.2342,
+      "build_seconds": 1.1225,
+      "mip_gap_pct": 5.0676
+    },
+    {
+      "label": "part-3",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 250,
+      "unplaced_pods": 88,
+      "wall_seconds": 28.1521,
+      "build_seconds": 1.0774,
+      "mip_gap_pct": 6.427
+    },
+    {
+      "label": "part-4",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 225,
+      "unplaced_pods": 113,
+      "wall_seconds": 28.1611,
+      "build_seconds": 1.1871,
+      "mip_gap_pct": 3.2118
+    },
+    {
+      "label": "part-5",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 309,
+      "unplaced_pods": 29,
+      "wall_seconds": 28.1595,
+      "build_seconds": 1.2108,
+      "mip_gap_pct": 95.6952
+    },
+    {
+      "label": "part-6",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 267,
+      "unplaced_pods": 71,
+      "wall_seconds": 28.1785,
+      "build_seconds": 1.2275,
+      "mip_gap_pct": 17.0242
+    },
+    {
+      "label": "part-7",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 289,
+      "unplaced_pods": 49,
+      "wall_seconds": 28.1505,
+      "build_seconds": 1.0254,
+      "mip_gap_pct": 52.6312
+    },
+    {
+      "label": "part-8",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 289,
+      "unplaced_pods": 49,
+      "wall_seconds": 28.1911,
+      "build_seconds": 1.3839,
+      "mip_gap_pct": 31.9329
+    },
+    {
+      "label": "part-9",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 262,
+      "unplaced_pods": 75,
+      "wall_seconds": 28.1547,
+      "build_seconds": 1.3306,
+      "mip_gap_pct": 17.5713
+    },
+    {
+      "label": "part-10",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 215,
+      "unplaced_pods": 122,
+      "wall_seconds": 28.1616,
+      "build_seconds": 1.2567,
+      "mip_gap_pct": 0.8652
+    },
+    {
+      "label": "part-11",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 242,
+      "unplaced_pods": 95,
+      "wall_seconds": 28.1982,
+      "build_seconds": 1.227,
+      "mip_gap_pct": 7.0577
+    },
+    {
+      "label": "part-12",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 300,
+      "unplaced_pods": 37,
+      "wall_seconds": 28.1625,
+      "build_seconds": 1.2945,
+      "mip_gap_pct": 117.4288
+    },
+    {
+      "label": "part-13",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 224,
+      "unplaced_pods": 113,
+      "wall_seconds": 28.1485,
+      "build_seconds": 1.1375,
+      "mip_gap_pct": 3.8649
+    },
+    {
+      "label": "part-14",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 240,
+      "unplaced_pods": 97,
+      "wall_seconds": 28.1482,
+      "build_seconds": 1.1463,
+      "mip_gap_pct": 4.8217
+    },
+    {
+      "label": "part-15",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 262,
+      "unplaced_pods": 75,
+      "wall_seconds": 28.1716,
+      "build_seconds": 1.1967,
+      "mip_gap_pct": 12.9591
+    },
+    {
+      "label": "part-16",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 247,
+      "unplaced_pods": 90,
+      "wall_seconds": 28.1549,
+      "build_seconds": 1.0872,
+      "mip_gap_pct": 5.269
+    },
+    {
+      "label": "part-17",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 235,
+      "unplaced_pods": 102,
+      "wall_seconds": 28.152,
+      "build_seconds": 1.1507,
+      "mip_gap_pct": 4.0648
+    },
+    {
+      "label": "part-18",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 214,
+      "unplaced_pods": 123,
+      "wall_seconds": 28.1439,
+      "build_seconds": 1.1385,
+      "mip_gap_pct": 3.1416
+    },
+    {
+      "label": "part-19",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 222,
+      "unplaced_pods": 115,
+      "wall_seconds": 28.1514,
+      "build_seconds": 1.1055,
+      "mip_gap_pct": 1.5618
+    },
+    {
+      "label": "part-20",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 256,
+      "unplaced_pods": 81,
+      "wall_seconds": 28.0547,
+      "build_seconds": 1.1199,
+      "mip_gap_pct": 7.6153
+    },
+    {
+      "label": "part-21",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 258,
+      "unplaced_pods": 79,
+      "wall_seconds": 28.2442,
+      "build_seconds": 1.1762,
+      "mip_gap_pct": 8.0162
+    },
+    {
+      "label": "part-22",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 286,
+      "unplaced_pods": 51,
+      "wall_seconds": 28.1509,
+      "build_seconds": 1.2826,
+      "mip_gap_pct": 22.0733
+    },
+    {
+      "label": "part-23",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 244,
+      "unplaced_pods": 93,
+      "wall_seconds": 28.1507,
+      "build_seconds": 1.2002,
+      "mip_gap_pct": 4.5685
+    },
+    {
+      "label": "part-24",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 277,
+      "unplaced_pods": 60,
+      "wall_seconds": 28.1427,
+      "build_seconds": 1.1083,
+      "mip_gap_pct": 14.3639
+    },
+    {
+      "label": "part-25",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 232,
+      "unplaced_pods": 105,
+      "wall_seconds": 28.156,
+      "build_seconds": 1.3443,
+      "mip_gap_pct": 1.1804
+    },
+    {
+      "label": "part-26",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 259,
+      "unplaced_pods": 78,
+      "wall_seconds": 28.1462,
+      "build_seconds": 1.4502,
+      "mip_gap_pct": 25.8766
+    },
+    {
+      "label": "part-27",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 254,
+      "unplaced_pods": 83,
+      "wall_seconds": 28.1514,
+      "build_seconds": 1.3054,
+      "mip_gap_pct": 3.6665
+    },
+    {
+      "label": "part-28",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 237,
+      "unplaced_pods": 100,
+      "wall_seconds": 28.1524,
+      "build_seconds": 0.649,
+      "mip_gap_pct": 3.3577
+    },
+    {
+      "label": "part-29",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 281,
+      "unplaced_pods": 56,
+      "wall_seconds": 28.1532,
+      "build_seconds": 1.0056,
+      "mip_gap_pct": 15.2747
+    },
+    {
+      "label": "part-30",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 262,
+      "unplaced_pods": 75,
+      "wall_seconds": 28.2014,
+      "build_seconds": 1.0434,
+      "mip_gap_pct": 10.1347
+    },
+    {
+      "label": "part-31",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 244,
+      "unplaced_pods": 93,
+      "wall_seconds": 28.1429,
+      "build_seconds": 0.9882,
+      "mip_gap_pct": 4.6764
+    }
+  ],
+  "residual_outcome": {
+    "label": "residual",
+    "status": "SKIPPED_OVER_BUDGET",
+    "feasible": false,
+    "placed_pods": 0,
+    "unplaced_pods": 2692,
+    "wall_seconds": 0.0,
+    "build_seconds": 0.0,
+    "mip_gap_pct": null
+  },
+  "wall_seconds": 235.381,
+  "peak_rss_mb": 2335.91,
+  "placed_pods": 8101,
+  "unplaced_pods": 2692,
+  "active_nodes": 1213,
+  "placed_gpu": 6011.47,
+  "total_gpu_capacity": 6212.0,
+  "status": "FEASIBLE",
+  "feasible": true
+}
