@@ -147,10 +147,18 @@ def test_pop_skips_oversized_residual_cleanly(tmp_path: Path) -> None:
 
 
 def test_pop_wave_budget_respects_total_time() -> None:
-    max_par, sub_workers, sub_time = compute_subproblem_budget(
+    assert compute_subproblem_budget(
         16, PopConfig(partitions=16, time_limit_s=30.0, num_workers=8, residual_time_fraction=0.25)
-    )
-    assert (max_par, sub_workers, sub_time) == (8, 1, 11.25)
+    ) == (4, 2, 5.625)
+    assert compute_subproblem_budget(
+        32, PopConfig(partitions=32, time_limit_s=300.0, num_workers=8, residual_time_fraction=0.25)
+    ) == (4, 2, 28.125)
+    assert compute_subproblem_budget(
+        4, PopConfig(partitions=4, time_limit_s=30.0, num_workers=8, residual_time_fraction=0.25)
+    ) == (4, 2, 22.5)
+    assert compute_subproblem_budget(
+        4, PopConfig(partitions=4, time_limit_s=30.0, num_workers=1, residual_time_fraction=0.25)
+    ) == (1, 1, 5.625)
 
 
 def test_pop_residual_places_remaining_members_of_satisfied_gang(tmp_path: Path) -> None:

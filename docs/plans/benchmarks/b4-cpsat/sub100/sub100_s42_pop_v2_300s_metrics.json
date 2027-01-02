@@ -1,0 +1,104 @@
+{
+  "mode": "pop",
+  "subproblem_outcomes": [
+    {
+      "label": "part-0",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 105,
+      "unplaced_pods": 173,
+      "wall_seconds": 112.5097,
+      "build_seconds": 0.2292,
+      "mip_gap_pct": 3.225
+    },
+    {
+      "label": "part-1",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 120,
+      "unplaced_pods": 158,
+      "wall_seconds": 112.5099,
+      "build_seconds": 0.1923,
+      "mip_gap_pct": 0.2462
+    },
+    {
+      "label": "part-2",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 139,
+      "unplaced_pods": 138,
+      "wall_seconds": 112.5192,
+      "build_seconds": 0.2302,
+      "mip_gap_pct": 1.4218
+    },
+    {
+      "label": "part-3",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 103,
+      "unplaced_pods": 174,
+      "wall_seconds": 112.5071,
+      "build_seconds": 0.1435,
+      "mip_gap_pct": 0.0001
+    },
+    {
+      "label": "part-4",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 106,
+      "unplaced_pods": 171,
+      "wall_seconds": 112.5063,
+      "build_seconds": 0.1215,
+      "mip_gap_pct": 1.6743
+    },
+    {
+      "label": "part-5",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 106,
+      "unplaced_pods": 171,
+      "wall_seconds": 112.5088,
+      "build_seconds": 0.1558,
+      "mip_gap_pct": 0.5899
+    },
+    {
+      "label": "part-6",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 100,
+      "unplaced_pods": 177,
+      "wall_seconds": 112.5039,
+      "build_seconds": 0.1566,
+      "mip_gap_pct": 0.1428
+    },
+    {
+      "label": "part-7",
+      "status": "FEASIBLE",
+      "feasible": true,
+      "placed_pods": 119,
+      "unplaced_pods": 158,
+      "wall_seconds": 112.5057,
+      "build_seconds": 0.1489,
+      "mip_gap_pct": 16.9219
+    }
+  ],
+  "residual_outcome": {
+    "label": "residual",
+    "status": "OPTIMAL",
+    "feasible": true,
+    "placed_pods": 2,
+    "unplaced_pods": 1318,
+    "wall_seconds": 0.0036,
+    "build_seconds": 0.1158,
+    "mip_gap_pct": 0.0
+  },
+  "wall_seconds": 225.534,
+  "peak_rss_mb": 551.89,
+  "placed_pods": 900,
+  "unplaced_pods": 1318,
+  "active_nodes": 100,
+  "placed_gpu": 505.59,
+  "total_gpu_capacity": 512.0,
+  "status": "FEASIBLE",
+  "feasible": true
+}

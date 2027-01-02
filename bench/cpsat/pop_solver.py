@@ -34,6 +34,7 @@ class PopConfig:
     include_soft_affinity: bool = True
     include_soft_spread: bool = True
     max_residual_pairs: int = 250_000
+    min_sub_workers: int = 2
 
 
 @dataclass(frozen=True)
@@ -165,13 +166,20 @@ def _partition_fits_group(
 def compute_subproblem_budget(num_active: int, config: PopConfig) -> tuple[int, int, float]:
     """Return `(max_parallel, sub_workers, sub_time_s)` sized for sequential executor waves.
 
+    Keeps at least `min_sub_workers` threads per CP-SAT sub-problem when available so
+    OR-Tools keeps its multi-threaded portfolio heuristics active.
+
     Example:
         >>> compute_subproblem_budget(16, PopConfig(partitions=16, time_limit_s=30.0, num_workers=8))
-        (8, 1, 11.25)
+        (4, 2, 5.625)
     """
-    max_parallel = min(num_active, max(1, config.num_workers))
+    total_threads = max(1, config.num_workers)
+    # WHY min_sub_workers=2: CP-SAT with 1 worker disables portfolio primal heuristics
+    # and stalls on fractional-GPU LP relaxations (0 Pods on Alibaba part-0 at 56 s).
+    min_workers = min(max(1, config.min_sub_workers), total_threads)
+    max_parallel = max(1, min(num_active, total_threads // min_workers))
     waves = math.ceil(num_active / max_parallel)
-    sub_workers = max(1, config.num_workers // max_parallel)
+    sub_workers = max(1, total_threads // max_parallel)
     sub_budget = config.time_limit_s * (1.0 - config.residual_time_fraction)
     sub_time = max(0.1, sub_budget / waves)
     return max_parallel, sub_workers, sub_time
